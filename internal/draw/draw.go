@@ -208,7 +208,8 @@ const maxImagePixels = 1 << 24
 // image writes img as an image XObject, 8-bit RGB with its alpha as a soft
 // mask when it has any; an image drawn before is not written again.
 func (c *Context) image(img image.Image) (placed, error) {
-	if img == nil {
+	// A nil pointer in the interface, as a failed decode leaves, is none either.
+	if v := reflect.ValueOf(img); img == nil || v.Kind() == reflect.Pointer && v.IsNil() {
 		return placed{}, errors.New("no image")
 	}
 	// Images are compared as map keys, which panics for a type that cannot be.

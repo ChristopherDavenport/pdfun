@@ -561,6 +561,7 @@ func TestImageRefused(t *testing.T) {
 		want string
 	}{
 		{"nil", nil, "no image"},
+		{"nil pointer", (*image.NRGBA)(nil), "no image"},
 		{"empty", image.NewNRGBA(image.Rect(0, 0, 0, 0)), "the image is empty"},
 		{"too many pixels", bigImage{}, "more than"},
 	}
