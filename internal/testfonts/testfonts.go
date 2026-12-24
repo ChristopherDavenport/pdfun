@@ -1,6 +1,6 @@
-// Package testfonts holds the fonts that tests of complex scripts use: the
-// Noto fonts listed with their sources and licence in README.md. It is for
-// tests only.
+// Package testfonts holds the fonts that tests of complex scripts and of CFF
+// outlines use: the Noto fonts listed with their sources and licence in
+// README.md. It is for tests only.
 package testfonts
 
 import (
@@ -29,10 +29,21 @@ var (
 	khmer []byte
 	//go:embed NotoSansMyanmar-Regular.ttf
 	myanmar []byte
+	//go:embed NotoSansHebrew-Regular.otf
+	hebrewCFF []byte
+	//go:embed NotoSansCJKjp-Regular-subset.otf
+	cjk []byte
 )
 
 // Hebrew returns Noto Sans Hebrew. Like the others' it is not to be changed.
 func Hebrew() []byte { return hebrew }
+
+// HebrewCFF returns Noto Sans Hebrew with CFF outlines, not CID-keyed.
+func HebrewCFF() []byte { return hebrewCFF }
+
+// CJK returns a cut of Noto Sans CJK JP: CFF outlines, CID-keyed, with kana,
+// some Han characters and Hangul syllables, punctuation and ASCII.
+func CJK() []byte { return cjk }
 
 // Arabic returns Noto Naskh Arabic.
 func Arabic() []byte { return arabic }
