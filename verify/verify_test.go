@@ -200,8 +200,8 @@ func TestRevocation(t *testing.T) {
 	t.Run("after signing", func(t *testing.T) {
 		p := pdftest.NewPKI(t)
 		bt := p.SignBT(t, pdftest.Read(t, "testfile20.pdf"))
-		time.Sleep(1100 * time.Millisecond) // revocation times have one-second resolution
-		p.Revoke(p.Leaf, time.Now())
+		// Later by more than the clock may be set back by meanwhile, as WSL's is.
+		p.Revoke(p.Leaf, time.Now().Add(time.Minute))
 		lt := augment(t, p, bt, ltv.LT, "")
 		check(t, p, run(t, p, lt, time.Now()), want{pass, BLT, ProvenNow})
 	})
