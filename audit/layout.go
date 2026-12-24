@@ -1,0 +1,827 @@
+package audit
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/christopherdavenport/pdfun/font"
+	"github.com/christopherdavenport/pdfun/internal/draw"
+	"github.com/christopherdavenport/pdfun/stamp"
+)
+
+// withDefaults returns the labels with the English words for those not set.
+func (l Labels) withDefaults() Labels {
+	or := func(s *string, def string) {
+		if *s == "" {
+			*s = def
+		}
+	}
+	or(&l.Title, "Signing record")
+	or(&l.Signers, "Signers")
+	or(&l.Events, "Events")
+	or(&l.Time, "Time")
+	or(&l.Event, "Event")
+	or(&l.Who, "Who")
+	or(&l.Notes, "Notes")
+	if l.Page == nil {
+		l.Page = func(n, of int) string { return fmt.Sprintf("Page %d of %d", n, of) }
+	}
+	return l
+}
+
+// clean splits a string that may come from anyone into lines that are safe
+// to show, as the package comment says. Each line is trimmed, and blank
+// lines at the ends are dropped; nil is a string with nothing to show.
+func clean(s string) []string {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	var lines []string
+	for line := range strings.SplitSeq(s, "\n") {
+		line = strings.Map(func(r rune) rune {
+			switch {
+			case r >= 0x200b && r <= 0x200f, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x2060, r == 0xfeff:
+				return -1
+			// A byte that is not UTF-8 is read as utf8.RuneError.
+			case r == utf8.RuneError, r == 0x2028, r == 0x2029, unicode.IsControl(r):
+				return ' '
+			}
+			return r
+		}, line)
+		lines = append(lines, strings.TrimSpace(line))
+	}
+	for len(lines) > 0 && lines[0] == "" {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return lines
+}
+
+// style is how a text is set.
+type style struct {
+	font     *font.Font
+	fallback []*font.Font
+	size     float64
+	color    color.Color
+}
+
+func (s style) text(lines ...string) draw.Text {
+	return draw.Text{Lines: lines, Font: s.font, Fallback: s.fallback, Size: s.size}
+}
+
+// height is the height of a line.
+func (s style) height() float64 { return draw.LineHeight(s.text()) }
+
+// with returns the style in another colour.
+func (s style) with(c color.Color) style {
+	s.color = c
+	return s
+}
+
+// wrap returns the lines of src, broken to width; where names src in errors.
+func (s style) wrap(where string, width float64, src string) ([]string, error) {
+	lines := clean(src)
+	if lines == nil {
+		return nil, nil
+	}
+	out, err := draw.Break(s.text(lines...), width)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", where, err)
+	}
+	return out, nil
+}
+
+// maxOneLine bounds the characters tried for a line that is shortened: more
+// than the widest page holds.
+const maxOneLine = 8192
+
+// oneLine returns src as one line no wider than width, shortened with an
+// ellipsis when it is wider. All of src must be text the fonts can show.
+func (s style) oneLine(where string, width float64, src string) (string, error) {
+	text := strings.Join(clean(src), " ")
+	if text == "" {
+		return "", nil
+	}
+	if _, err := draw.Break(s.text(text), math.Inf(1)); err != nil {
+		return "", fmt.Errorf("%s: %w", where, err)
+	}
+	// fits returns x as the one line it makes, if it makes only one.
+	fits := func(x string) (string, bool) {
+		out, err := draw.Break(s.text(x), width)
+		if err != nil || len(out) != 1 {
+			return "", false
+		}
+		return out[0], true
+	}
+	if line, ok := fits(text); ok {
+		return line, nil
+	}
+	ellipsis := "…"
+	if _, err := draw.Break(s.text(ellipsis), math.Inf(1)); err != nil {
+		ellipsis = "..."
+	}
+	runes := []rune(text)
+	best := ellipsis
+	for lo, hi := 1, min(len(runes), maxOneLine); lo <= hi; {
+		mid := (lo + hi) / 2
+		if line, ok := fits(strings.TrimSpace(string(runes[:mid])) + ellipsis); ok {
+			best, lo = line, mid+1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return best, nil
+}
+
+// sheet is what is on one page.
+type sheet struct{ marks []stamp.Mark }
+
+// add puts a mark on the sheet; its page is set when all are laid out.
+func (s *sheet) add(m stamp.Mark) { s.marks = append(s.marks, m) }
+
+// fill paints a rectangle.
+func (s *sheet) fill(x0, y0, x1, y1 float64, c color.Color) {
+	s.add(stamp.Mark{Rect: [4]float64{x0, y0, x1, y1}, Fill: c})
+}
+
+// cell is one line of a column of text: it starts at x, or ends at x+width
+// when aligned right, with its top at the top of its row. A cell without a
+// style takes no room.
+type cell struct {
+	x, width float64
+	style    *style
+	text     string
+	align    stamp.Align
+}
+
+func (c cell) height() float64 {
+	if c.style == nil {
+		return 0
+	}
+	return c.style.height()
+}
+
+// put sets the cell's line with its top at top. The mark's rectangle is the
+// line's height, and wider than the column by what text keeps from the sides
+// of its box, so that the text starts, or ends, where the column does.
+func (c cell) put(s *sheet, top float64) {
+	if c.style == nil || c.text == "" {
+		return
+	}
+	h := c.height()
+	in := draw.Inset(1.25*c.width, h)
+	t := c.style
+	s.add(stamp.Mark{
+		Rect: [4]float64{c.x - in, top - h, c.x + c.width + in, top},
+		Text: &stamp.Text{Lines: []string{c.text}, Font: t.font, Fallback: t.fallback, Size: t.size, Color: t.color, Align: c.align},
+	})
+}
+
+// column makes cells of lines, one below the other.
+func column(x, width float64, s style, lines []string) []cell {
+	out := make([]cell, len(lines))
+	for i, l := range lines {
+		out[i] = cell{x: x, width: width, style: &s, text: l}
+	}
+	return out
+}
+
+// row is a piece of a block that is never divided: its height, and what puts
+// it on a sheet with its top at top. A row without put is space.
+type row struct {
+	h   float64
+	put func(s *sheet, top float64)
+}
+
+// rowsOf makes rows of columns side by side: row i holds cell i of each.
+func rowsOf(columns ...[]cell) []row {
+	n := 0
+	for _, c := range columns {
+		n = max(n, len(c))
+	}
+	rows := make([]row, n)
+	for i := range rows {
+		var cells []cell
+		for _, c := range columns {
+			if i < len(c) {
+				cells = append(cells, c[i])
+				rows[i].h = max(rows[i].h, c[i].height())
+			}
+		}
+		rows[i].put = func(s *sheet, top float64) {
+			for _, c := range cells {
+				c.put(s, top)
+			}
+		}
+	}
+	return rows
+}
+
+func space(h float64) row { return row{h: h} }
+
+func heightOf(rows []row) float64 {
+	h := 0.0
+	for _, r := range rows {
+		h += r.h
+	}
+	return h
+}
+
+// block is rows that belong together. One that fits a page is kept on one; a
+// longer one is divided between rows.
+type block struct {
+	gap, pad float64 // space before it, and above and below each piece of it
+	rows     []row
+	// behind draws what lies behind a piece, from top to bottom.
+	behind func(s *sheet, top, bottom float64, first bool)
+	// table is the header that each page holding the block starts it with.
+	table *block
+	// heading keeps the block on the page of the one after it.
+	heading bool
+	least   float64 // the least room a divided block starts in
+}
+
+func (b *block) height() float64 { return 2*b.pad + heightOf(b.rows) }
+
+// start is the room the first piece of a divided block needs.
+func (b *block) start() float64 {
+	h := 2 * b.pad
+	if len(b.rows) > 0 {
+		h += b.rows[0].h
+	}
+	return max(h, b.least)
+}
+
+func (b *block) headerHeight() float64 {
+	if b.table == nil {
+		return 0
+	}
+	return b.table.height()
+}
+
+// slack allows for the rounding of sums of heights.
+const slack = 1e-6
+
+// pager puts blocks on pages.
+type pager struct {
+	sheets []*sheet
+	// The first page starts at top; later ones lower, under their header.
+	top, later, bottom float64
+	y                  float64 // where the next block starts
+	fresh              bool    // nothing is on the page yet
+	headed             int     // the number of pages when a table's header was last put
+}
+
+func (p *pager) newPage() {
+	top := p.later
+	if len(p.sheets) == 0 {
+		top = p.top
+	}
+	p.sheets = append(p.sheets, &sheet{})
+	p.y, p.fresh = top, true
+}
+
+func (p *pager) room() float64 { return p.y - p.bottom }
+
+// header is the room the block's table header takes on this page.
+func (p *pager) header(b *block) float64 {
+	if p.headed == len(p.sheets) {
+		return 0
+	}
+	return b.headerHeight()
+}
+
+func (p *pager) place(blocks []*block) {
+	p.newPage()
+	capacity := p.later - p.bottom
+	for i, b := range blocks {
+		gap := b.gap
+		// A heading goes where the start of what follows it goes: all of the
+		// next block if a page can hold both, else its first piece.
+		if b.heading && i+1 < len(blocks) && !p.fresh {
+			n := blocks[i+1]
+			need := b.height() + n.gap + n.height() + n.headerHeight()
+			if need > capacity+slack {
+				need = b.height() + n.gap + n.start() + n.headerHeight()
+			}
+			if gap+need > p.room()+slack {
+				p.newPage()
+			}
+		}
+		kept := i > 0 && blocks[i-1].heading
+		if !p.fresh && !kept && gap+p.header(b)+b.height() > p.room()+slack {
+			if b.headerHeight()+b.height() <= capacity+slack || gap+p.header(b)+b.start() > p.room()+slack {
+				p.newPage()
+			}
+		}
+		if !p.fresh {
+			p.y -= gap
+		}
+		p.put(b)
+	}
+}
+
+// put puts the block at y, going on to further pages when it does not fit.
+func (p *pager) put(b *block) {
+	rows, first := b.rows, true
+	for {
+		atTop := p.fresh
+		if b.table != nil && p.headed != len(p.sheets) {
+			p.headed = len(p.sheets)
+			p.put(b.table)
+		}
+		avail := p.room() - 2*b.pad
+		n, used := 0, 0.0
+		for n < len(rows) && used+rows[n].h <= avail+slack {
+			used += rows[n].h
+			n++
+		}
+		if n == 0 && len(rows) > 0 {
+			if !atTop {
+				p.newPage()
+				continue
+			}
+			n, used = 1, rows[0].h // a row no page holds is put all the same
+		}
+		s := p.sheets[len(p.sheets)-1]
+		top, bottom := p.y, p.y-used-2*b.pad
+		if b.behind != nil {
+			b.behind(s, top, bottom, first)
+		}
+		y := top - b.pad
+		for _, r := range rows[:n] {
+			if r.put != nil {
+				r.put(s, y)
+			}
+			y -= r.h
+		}
+		p.y, p.fresh, first = bottom, false, false
+		if rows = rows[n:]; len(rows) == 0 {
+			return
+		}
+		p.newPage()
+	}
+}
+
+// The colours of the record.
+var (
+	textColor      color.Color = color.Gray{Y: 0x22}
+	secondaryColor color.Color = color.Gray{Y: 0x66}
+	hairline       color.Color = color.Gray{Y: 0xd0}
+	cardColor      color.Color = color.Gray{Y: 0xf6}
+	pendingColor   color.Color = color.Gray{Y: 0x80}
+	completedColor color.Color = color.NRGBA{R: 0x1b, G: 0x7f, B: 0x3b, A: 0xff}
+	declinedColor  color.Color = color.NRGBA{R: 0xb3, G: 0x26, B: 0x1e, A: 0xff}
+	accentColor    color.Color = color.NRGBA{R: 0x1f, G: 0x3a, B: 0x68, A: 0xff}
+)
+
+// The measures of the record, in points.
+const (
+	cardPad     = 8
+	barWidth    = 3
+	iconSide    = 9
+	iconIndent  = 14
+	labelShare  = 0.28 // of the width, for the labels of facts
+	labelLeast  = 70   // for them in a narrow column, up to labelMost of it
+	labelMost   = 0.45
+	gutter      = 8 // between columns
+	cellPad     = 4 // at the sides of a table's cell
+	rowPad      = 3 // above and below a table's row
+	logoWidth   = 120
+	logoHeight  = 40
+	imageWidth  = 150
+	imageHeight = 50
+	footerShare = 0.7  // of the width, for the footer's text
+	imageShare  = 0.32 // of a card, for the signature in a narrow one
+)
+
+// The shares of the width of the event table's columns.
+const timeShare, eventShare, whoShare = 0.26, 0.42, 0.32
+
+// maxImagePixels is the size of an image package stamp takes.
+const maxImagePixels = 1 << 24
+
+// labelWidth is the width of the labels' column in a column of the given
+// width: its share, or more where that would break words such as "Serial
+// number" holds.
+func labelWidth(width float64) float64 {
+	return max(labelShare*width, min(labelLeast, labelMost*width))
+}
+
+// fit returns the size of an image scaled to fit in width by height.
+func fit(where string, img image.Image, width, height float64) (w, h float64, err error) {
+	b := img.Bounds()
+	if b.Dx() <= 0 || b.Dy() <= 0 {
+		return 0, 0, fmt.Errorf("%s: the image is empty", where)
+	}
+	if b.Dx() > maxImagePixels/b.Dy() {
+		return 0, 0, fmt.Errorf("%s: the image has more than %d pixels", where, maxImagePixels)
+	}
+	scale := min(width/float64(b.Dx()), height/float64(b.Dy()))
+	return float64(b.Dx()) * scale, float64(b.Dy()) * scale, nil
+}
+
+// layout is the state of one Layout.
+type layout struct {
+	opts                      Options
+	left, right, width        float64 // of what is between the margins
+	title, subtitle, heading  style
+	body, label, name, strong style
+	detail, note, running     style
+	blocks                    []*block
+}
+
+// Layout lays out the record: the sizes of its pages, for
+// stamp.Options.AddPages, and the marks on them, their pages counted from 1.
+func Layout(r Record, opts Options) (pages [][2]float64, marks []stamp.Mark, err error) {
+	if r.Title == "" && r.Subtitle == "" && r.Logo == nil && len(r.Facts) == 0 && len(r.Signers) == 0 && len(r.Events) == 0 && len(r.Notes) == 0 {
+		return nil, nil, errors.New("the record is empty")
+	}
+	if opts.PageSize == [2]float64{} {
+		opts.PageSize = [2]float64{a4Width, a4Height}
+	}
+	w, h := opts.PageSize[0], opts.PageSize[1]
+	if !(w >= minWidth && w <= maxSide && h >= minHeight && h <= maxSide) {
+		return nil, nil, fmt.Errorf("page size %v by %v points is not from %d by %d to %d a side", w, h, minWidth, minHeight, maxSide)
+	}
+	if opts.Bold == nil {
+		opts.Bold = opts.Font
+	}
+	if opts.Accent == nil {
+		opts.Accent = accentColor
+	}
+	if opts.Location == nil {
+		opts.Location = time.UTC
+	}
+	if opts.TimeFormat == "" {
+		opts.TimeFormat = "2006-01-02 15:04:05 MST"
+	}
+	opts.Labels = opts.Labels.withDefaults()
+
+	margin := 48.0
+	if w < 400 {
+		margin = 36
+	}
+	regular := func(size float64, c color.Color) style {
+		return style{font: opts.Font, fallback: opts.Fallback, size: size, color: c}
+	}
+	bold := func(size float64, c color.Color) style {
+		return style{font: opts.Bold, fallback: opts.Fallback, size: size, color: c}
+	}
+	l := &layout{
+		opts: opts, left: margin, right: w - margin, width: w - 2*margin,
+		title: bold(18, textColor), subtitle: regular(11, secondaryColor), heading: bold(11, opts.Accent),
+		body: regular(9, textColor), label: regular(9, secondaryColor), name: bold(10, textColor), strong: bold(9, textColor),
+		detail: regular(8, secondaryColor), note: regular(8, secondaryColor), running: regular(8, secondaryColor),
+	}
+	for _, add := range []func(Record) error{l.head, l.facts, l.signers, l.events, l.notes} {
+		if err := add(r); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	// What every page has: a footer, and on later pages the title above.
+	title := r.Title
+	if clean(title) == nil {
+		title = opts.Labels.Title
+	}
+	running, err := l.running.oneLine("title", l.width, title)
+	if err != nil {
+		return nil, nil, err
+	}
+	footer, err := l.running.oneLine("footer", footerShare*l.width, opts.Footer)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	line := l.running.height()
+	rule := margin + line + 4 // the footer's hairline
+	p := &pager{top: h - margin, later: h - margin - line - 4.5 - 10, bottom: rule + 0.5 + 10}
+	p.place(l.blocks)
+
+	of := len(p.sheets)
+	for i, s := range p.sheets {
+		if i > 0 {
+			cell{x: l.left, width: l.width, style: &l.running, text: running}.put(s, h-margin)
+			y := h - margin - line - 4
+			s.fill(l.left, y-0.5, l.right, y, hairline)
+		}
+		s.fill(l.left, rule, l.right, rule+0.5, hairline)
+		cell{x: l.left, width: footerShare * l.width, style: &l.running, text: footer}.put(s, margin+line)
+		x := l.left + footerShare*l.width + gutter
+		number, err := l.running.oneLine("page label", l.right-x, opts.Labels.Page(i+1, of))
+		if err != nil {
+			return nil, nil, err
+		}
+		cell{x: x, width: l.right - x, style: &l.running, text: number, align: stamp.Right}.put(s, margin+line)
+
+		pages = append(pages, [2]float64{w, h})
+		for _, m := range s.marks {
+			m.Page = i + 1
+			marks = append(marks, m)
+		}
+	}
+	return pages, marks, nil
+}
+
+// head is the title, the subtitle, the logo and the rule under them.
+func (l *layout) head(r Record) error {
+	width := l.width
+	var logo stamp.Mark
+	var logoH float64
+	if r.Logo != nil {
+		w, h, err := fit("logo", r.Logo, min(logoWidth, 0.35*l.width), logoHeight)
+		if err != nil {
+			return err
+		}
+		logo = stamp.Mark{Rect: [4]float64{l.right - w, 0, l.right, h}, Image: r.Logo}
+		logoH, width = h, l.width-w-12
+	}
+	source := r.Title
+	if clean(source) == nil {
+		source = l.opts.Labels.Title
+	}
+	title, err := l.title.wrap("title", width, source)
+	if err != nil {
+		return err
+	}
+	subtitle, err := l.subtitle.wrap("subtitle", width, r.Subtitle)
+	if err != nil {
+		return err
+	}
+	rows := rowsOf(slices.Concat(column(l.left, width, l.title, title), column(l.left, width, l.subtitle, subtitle)))
+	if short := logoH - heightOf(rows); short > 0 {
+		rows = append(rows, space(short))
+	}
+	rows = append(rows, space(8), row{h: 2, put: func(s *sheet, top float64) { s.fill(l.left, top-2, l.right, top, l.opts.Accent) }})
+	b := &block{rows: rows}
+	if r.Logo != nil {
+		b.behind = func(s *sheet, top, _ float64, first bool) {
+			if first {
+				m := logo
+				m.Rect[1], m.Rect[3] = top-logoH, top
+				s.add(m)
+			}
+		}
+	}
+	l.blocks = append(l.blocks, b)
+	return nil
+}
+
+// fact makes the rows of a labelled value, the label in a column of width
+// labelWidth with a gutter after it.
+func (l *layout) fact(where string, f Fact, x, width, labelWidth float64, labels, values style) ([]row, error) {
+	label, err := labels.wrap(where+", label", labelWidth-gutter, f.Label)
+	if err != nil {
+		return nil, err
+	}
+	value, err := values.wrap(where+", value", width-labelWidth, f.Value)
+	if err != nil {
+		return nil, err
+	}
+	return rowsOf(column(x, labelWidth-gutter, labels, label), column(x+labelWidth, width-labelWidth, values, value)), nil
+}
+
+// section adds a heading and the blocks under it, or nothing when there are
+// none. The first block follows the heading closely.
+func (l *layout) section(where, title string, blocks []*block) error {
+	if len(blocks) == 0 {
+		return nil
+	}
+	lines, err := l.heading.wrap(where, l.width, title)
+	if err != nil {
+		return err
+	}
+	blocks[0].gap = 6
+	l.blocks = append(l.blocks, &block{gap: 16, rows: rowsOf(column(l.left, l.width, l.heading, lines)), heading: true})
+	l.blocks = append(l.blocks, blocks...)
+	return nil
+}
+
+func (l *layout) facts(r Record) error {
+	gap := 14.0
+	for i, f := range r.Facts {
+		rows, err := l.fact(fmt.Sprintf("fact %d", i+1), f, l.left, l.width, labelWidth(l.width), l.label, l.body)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		l.blocks = append(l.blocks, &block{gap: gap, rows: rows})
+		gap = 3
+	}
+	return nil
+}
+
+func (l *layout) signers(r Record) error {
+	var cards []*block
+	for i, s := range r.Signers {
+		card, err := l.card(fmt.Sprintf("signer %d", i+1), s)
+		if err != nil {
+			return err
+		}
+		cards = append(cards, card)
+	}
+	return l.section("label Signers", l.opts.Labels.Signers, cards)
+}
+
+// card is the block of one signer.
+func (l *layout) card(where string, s Signer) (*block, error) {
+	var colour color.Color
+	var shape stamp.Shape
+	switch s.Outcome {
+	case Pending:
+		colour, shape = pendingColor, stamp.Dot
+	case Completed:
+		colour, shape = completedColor, stamp.Tick
+	case Declined:
+		colour, shape = declinedColor, stamp.Cross
+	default:
+		return nil, fmt.Errorf("%s: outcome %d is not one", where, s.Outcome)
+	}
+	icon := l.left + barWidth + cardPad
+	x := icon + iconIndent
+	right := l.right - cardPad
+	var imgW, imgH float64
+	if s.Image != nil {
+		var err error
+		inner := l.width - barWidth - 2*cardPad
+		if imgW, imgH, err = fit(where+", image", s.Image, min(imageWidth, imageShare*inner), imageHeight); err != nil {
+			return nil, err
+		}
+		right -= imgW + gutter
+	}
+	width := right - x
+
+	name, err := l.name.wrap(where+", name", width, s.Name)
+	if err != nil {
+		return nil, err
+	}
+	if name == nil {
+		name = []string{""}
+	}
+	rows := rowsOf(column(x, width, l.name, name))
+	first := rows[0]
+	rows[0].put = func(sh *sheet, top float64) {
+		y := top - first.h/2
+		sh.add(stamp.Mark{Rect: [4]float64{icon, y - iconSide/2.0, icon + iconSide, y + iconSide/2.0}, Shape: shape, Color: colour})
+		first.put(sh, top)
+	}
+
+	// The role and the contact share a line.
+	var about []string
+	for _, part := range []struct{ where, text string }{{", role", s.Role}, {", contact", s.Contact}} {
+		text := strings.Join(clean(part.text), " ")
+		if text == "" {
+			continue
+		}
+		if _, err := l.label.wrap(where+part.where, width, text); err != nil {
+			return nil, err
+		}
+		about = append(about, text)
+	}
+	separator := " · "
+	if _, err := draw.Break(l.label.text(separator), math.Inf(1)); err != nil {
+		separator = " - "
+	}
+	lines, err := l.label.wrap(where+", role and contact", width, strings.Join(about, separator))
+	if err != nil {
+		return nil, err
+	}
+	rows = append(rows, rowsOf(column(x, width, l.label, lines))...)
+	status := l.body.with(colour)
+	if lines, err = status.wrap(where+", status", width, s.Status); err != nil {
+		return nil, err
+	}
+	rows = append(rows, rowsOf(column(x, width, status, lines))...)
+
+	gap := 3.0
+	for i, f := range s.Details {
+		detail, err := l.fact(fmt.Sprintf("%s, detail %d", where, i+1), f, x, width, labelWidth(width), l.detail, l.detail.with(textColor))
+		if err != nil {
+			return nil, err
+		}
+		if len(detail) > 0 {
+			rows = append(append(rows, space(gap)), detail...)
+			gap = 1
+		}
+	}
+
+	b := &block{gap: cardPad, pad: cardPad}
+	if s.Image != nil {
+		if short := imgH - heightOf(rows); short > 0 {
+			rows = append(rows, space(short))
+		}
+		b.least = imgH + 40
+	}
+	b.rows = rows
+	b.behind = func(sh *sheet, top, bottom float64, first bool) {
+		sh.fill(l.left, bottom, l.right, top, cardColor)
+		sh.fill(l.left, bottom, l.left+barWidth, top, colour)
+		if first && s.Image != nil {
+			x1, y1 := l.right-cardPad, top-cardPad
+			sh.add(stamp.Mark{Rect: [4]float64{x1 - imgW, y1 - imgH, x1, y1}, Image: s.Image})
+		}
+	}
+	return b, nil
+}
+
+func (l *layout) events(r Record) error {
+	if len(r.Events) == 0 {
+		return nil
+	}
+	// The columns: where the text of each starts, and its width.
+	timeX, timeW := l.left+cellPad, timeShare*l.width-2*cellPad
+	eventX, eventW := l.left+timeShare*l.width+cellPad, eventShare*l.width-2*cellPad
+	whoX, whoW := l.left+(timeShare+eventShare)*l.width+cellPad, whoShare*l.width-2*cellPad
+
+	var head [3][]cell
+	for i, c := range []struct {
+		where, text string
+		x, width    float64
+	}{
+		{"label Time", l.opts.Labels.Time, timeX, timeW},
+		{"label Event", l.opts.Labels.Event, eventX, eventW},
+		{"label Who", l.opts.Labels.Who, whoX, whoW},
+	} {
+		lines, err := l.strong.wrap(c.where, c.width, c.text)
+		if err != nil {
+			return err
+		}
+		head[i] = column(c.x, c.width, l.strong, lines)
+	}
+	header := &block{pad: rowPad, rows: rowsOf(head[:]...), behind: func(s *sheet, _, bottom float64, _ bool) {
+		s.fill(l.left, bottom, l.right, bottom+0.5, hairline)
+	}}
+
+	var blocks []*block
+	for i, e := range r.Events {
+		where := fmt.Sprintf("event %d", i+1)
+		var when []string
+		if !e.Time.IsZero() {
+			var err error
+			if when, err = l.body.wrap(where+", time", timeW, e.Time.In(l.opts.Location).Format(l.opts.TimeFormat)); err != nil {
+				return err
+			}
+		}
+		what, err := l.body.wrap(where+", what", eventW, e.What)
+		if err != nil {
+			return err
+		}
+		who, err := l.body.wrap(where+", who", whoW, e.Who)
+		if err != nil {
+			return err
+		}
+		// The details span the last two columns, under both.
+		middle := column(eventX, eventW, l.body, what)
+		if len(e.Details) > 0 {
+			for len(middle) < len(who) {
+				middle = append(middle, cell{})
+			}
+		}
+		for _, d := range e.Details {
+			width := whoX + whoW - eventX
+			lines, err := l.detail.wrap(where+", details", width, d)
+			if err != nil {
+				return err
+			}
+			middle = append(middle, column(eventX, width, l.detail, lines)...)
+		}
+		rows := rowsOf(column(timeX, timeW, l.body, when), middle, column(whoX, whoW, l.body, who))
+		if len(rows) == 0 {
+			rows = []row{space(l.body.height())}
+		}
+		b := &block{pad: rowPad, rows: rows, table: header}
+		if i%2 == 1 {
+			b.behind = func(s *sheet, top, bottom float64, _ bool) { s.fill(l.left, bottom, l.right, top, cardColor) }
+		}
+		blocks = append(blocks, b)
+	}
+	return l.section("label Events", l.opts.Labels.Events, blocks)
+}
+
+func (l *layout) notes(r Record) error {
+	var blocks []*block
+	for i, n := range r.Notes {
+		lines, err := l.note.wrap(fmt.Sprintf("note %d", i+1), l.width, n)
+		if err != nil {
+			return err
+		}
+		if len(lines) > 0 {
+			blocks = append(blocks, &block{gap: 6, rows: rowsOf(column(l.left, l.width, l.note, lines))})
+		}
+	}
+	return l.section("label Notes", l.opts.Labels.Notes, blocks)
+}
