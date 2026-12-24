@@ -7,6 +7,10 @@ github.com/digitorus/pkcs7 v0.0.0-20260914070511-d678ea5ea03f h1:LBDTasGDT7gkpSl
 github.com/digitorus/pkcs7 v0.0.0-20260914070511-d678ea5ea03f/go.mod h1:OQvyvldkvDCxGsUPLSibXqM4B/Pz5RaXQP4CPo5LXs4=
 github.com/digitorus/timestamp v0.0.0-20250524132541-c45532741eea h1:ALRwvjsSP53QmnN3Bcj0NpR8SsFLnskny/EIMebAk1c=
 github.com/digitorus/timestamp v0.0.0-20250524132541-c45532741eea/go.mod h1:GvWntX9qiTlOud0WkQ6ewFm0LPy5JUR1Xo0Ngbd1w6Y=
+github.com/go-text/typesetting v0.3.6-0.20261216161946-8e486eb17925 h1:G3DN84xj8p9iNMyDfQf9JEHMTW6wQSjXzlFIIvy+Phs=
+github.com/go-text/typesetting v0.3.6-0.20261216161946-8e486eb17925/go.mod h1:pYi2/IwM3pS/mJbB1xGZpca3vzy6N6Zo9ZPfQKtdKzo=
+github.com/go-text/typesetting-utils v0.0.0-20261009215314-bb530f4842f3 h1:KResIOnpMBFzipNLItjFgCoby7E3EjY/ZZC5u0dgSgo=
+github.com/go-text/typesetting-utils v0.0.0-20261009215314-bb530f4842f3/go.mod h1:3/62I4La/HBRX9TcTpBj4eipLiwzf+vhI+7whTc9V7o=
 github.com/mattetti/filebuffer v1.0.1 h1:gG7pyfnSIZCxdoKq+cPa8T0hhYtD9NxCdI4D7PTjRLM=
 github.com/mattetti/filebuffer v1.0.1/go.mod h1:YdMURNDOttIiruleeVr6f56OrMc+MydEnTcXwtkxNVs=
 golang.org/x/crypto v0.61.0 h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU=

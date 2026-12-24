@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"math/rand/v2"
 	"testing"
+	"time"
 
 	"github.com/christopherdavenport/pdfun/font"
+	"github.com/christopherdavenport/pdfun/internal/testfonts"
 	"golang.org/x/image/font/gofont/goregular"
 )
 
@@ -124,5 +126,76 @@ func FuzzParse(f *testing.F) {
 		if err == nil {
 			exercise(t, parsed, data)
 		}
+	})
+}
+
+// layoutSeeds are the test fonts whose layout tables are damaged, each with
+// text that runs through them.
+var layoutSeeds = []struct {
+	script, text string
+	data         func() []byte
+}{
+	{"Arab", "\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f \u0644\u0627", testfonts.Arabic},
+	{"Deva", "\u0936\u094d\u0930\u0940\u0928\u093f\u0935\u093e\u0938 \u0930\u094d\u0937", testfonts.Devanagari},
+	{"Khmr", "\u1781\u17d2\u1798\u17c2\u179a \u179f\u17d2\u178f\u17d2\u179a\u17b8", testfonts.Khmer},
+	{"Mymr", "\u1019\u103c\u1014\u103a\u1019\u102c \u1004\u103a\u1039\u1002", testfonts.Myanmar},
+}
+
+// layoutCorruptions is the number of damaged files TestShapeCorrupted shapes
+// with of each font.
+const layoutCorruptions = 400
+
+// TestShapeCorrupted overwrites a few bytes of GSUB, GPOS and GDEF and shapes
+// with what is read: nothing may panic, and no file may take long.
+func TestShapeCorrupted(t *testing.T) {
+	values := []byte{0x00, 0x01, 0x7F, 0x80, 0xFF}
+	rng := rand.New(rand.NewPCG(3, 4))
+	for _, seed := range layoutSeeds {
+		orig := seed.data()
+		var slowest time.Duration
+		for range layoutCorruptions {
+			data := rebuild(orig, func(tables map[string][]byte) {
+				for range 1 + rng.IntN(8) {
+					b := tables[[]string{"GSUB", "GPOS", "GDEF"}[rng.IntN(3)]]
+					at := rng.IntN(len(b))
+					// Offsets and counts are near the start of most tables.
+					if rng.IntN(2) == 0 {
+						at = rng.IntN(min(len(b), 512))
+					}
+					if rng.IntN(4) == 0 {
+						b[at] = byte(rng.IntN(256))
+					} else {
+						b[at] = values[rng.IntN(len(values))]
+					}
+				}
+			})
+			f := mustParse(t, data)
+			start := time.Now()
+			exerciseShape(t, f, seed.script, seed.text)
+			slowest = max(slowest, time.Since(start))
+		}
+		if slowest > 10*time.Second {
+			t.Errorf("%s: a damaged file took %v", seed.script, slowest)
+		}
+		t.Logf("%s: the slowest damaged file took %v", seed.script, slowest)
+	}
+}
+
+// FuzzShape shapes with whatever the fuzzer makes of the layout tables.
+func FuzzShape(f *testing.F) {
+	for i, seed := range layoutSeeds {
+		tables := tablesOf(seed.data())
+		f.Add(i, tables["GSUB"], tables["GPOS"], tables["GDEF"])
+	}
+	f.Fuzz(func(t *testing.T, n int, gsub, gpos, gdef []byte) {
+		seed := layoutSeeds[uint(n)%uint(len(layoutSeeds))]
+		data := rebuild(seed.data(), func(tables map[string][]byte) {
+			tables["GSUB"], tables["GPOS"], tables["GDEF"] = gsub, gpos, gdef
+		})
+		parsed, err := font.Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exerciseShape(t, parsed, seed.script, seed.text)
 	})
 }

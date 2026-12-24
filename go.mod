@@ -9,6 +9,7 @@ require (
 	github.com/digitorus/pdfsign v1.0.0
 	github.com/digitorus/pkcs7 v0.0.0-20260914070511-d678ea5ea03f
 	github.com/digitorus/timestamp v0.0.0-20250524132541-c45532741eea
+	github.com/go-text/typesetting v0.3.6-0.20261216161946-8e486eb17925
 	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.47.0
 	golang.org/x/text v0.45.0

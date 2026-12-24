@@ -1,0 +1,183 @@
+# Cases of TestShapeAsHarfBuzz; see scripts/hb-golden.sh, which must be run
+# after a change. Fields: font, script, direction, text, before, after.
+
+# Arabic: lam-alef, tashkeel, Persian and Urdu letters, ZWNJ, tatweel.
+NotoNaskhArabic-Regular.ttf	Arab	rtl	محمد
+NotoNaskhArabic-Regular.ttf	Arab	rtl	مُحَمَّد
+NotoNaskhArabic-Regular.ttf	Arab	rtl	لا
+NotoNaskhArabic-Regular.ttf	Arab	rtl	سلام
+NotoNaskhArabic-Regular.ttf	Arab	rtl	الله
+NotoNaskhArabic-Regular.ttf	Arab	rtl	إبراهيم
+NotoNaskhArabic-Regular.ttf	Arab	rtl	مصطفى
+NotoNaskhArabic-Regular.ttf	Arab	rtl	الأسد
+NotoNaskhArabic-Regular.ttf	Arab	rtl	لآلئ
+NotoNaskhArabic-Regular.ttf	Arab	rtl	فاطمة
+NotoNaskhArabic-Regular.ttf	Arab	rtl	پروین
+NotoNaskhArabic-Regular.ttf	Arab	rtl	گلچین
+NotoNaskhArabic-Regular.ttf	Arab	rtl	ژاله
+NotoNaskhArabic-Regular.ttf	Arab	rtl	ٹیپو
+NotoNaskhArabic-Regular.ttf	Arab	rtl	ڈاکٹر
+NotoNaskhArabic-Regular.ttf	Arab	rtl	بھٹی
+NotoNaskhArabic-Regular.ttf	Arab	rtl	حسین
+NotoNaskhArabic-Regular.ttf	Arab	rtl	علی‌رضا
+NotoNaskhArabic-Regular.ttf	Arab	rtl	می‌شود
+NotoNaskhArabic-Regular.ttf	Arab	rtl	مـــحمد
+NotoNaskhArabic-Regular.ttf	Arab	rtl	عبد الله
+NotoNaskhArabic-Regular.ttf	Arab	rtl	(علي)
+NotoNaskhArabic-Regular.ttf	Arab	rtl	ل‍
+NotoNaskhArabic-Regular.ttf	Arab	rtl	بِسْمِ اللَّهِ
+
+# Hebrew: niqqud, dagesh, finals, maqaf, geresh.
+NotoSansHebrew-Regular.ttf	Hebr	rtl	שלום
+NotoSansHebrew-Regular.ttf	Hebr	rtl	דָּוִד
+NotoSansHebrew-Regular.ttf	Hebr	rtl	יְהוּדָה
+NotoSansHebrew-Regular.ttf	Hebr	rtl	שָׂרָה
+NotoSansHebrew-Regular.ttf	Hebr	rtl	מֹשֶׁה
+NotoSansHebrew-Regular.ttf	Hebr	rtl	אֲבִיגַיִל
+NotoSansHebrew-Regular.ttf	Hebr	rtl	רִבְקָה
+NotoSansHebrew-Regular.ttf	Hebr	rtl	יוֹסֵף
+NotoSansHebrew-Regular.ttf	Hebr	rtl	כהן
+NotoSansHebrew-Regular.ttf	Hebr	rtl	לֵוִי
+NotoSansHebrew-Regular.ttf	Hebr	rtl	מלך
+NotoSansHebrew-Regular.ttf	Hebr	rtl	בן־גוריון
+NotoSansHebrew-Regular.ttf	Hebr	rtl	ז׳בוטינסקי
+NotoSansHebrew-Regular.ttf	Hebr	rtl	צִפּוֹרָה
+NotoSansHebrew-Regular.ttf	Hebr	rtl	אֶסְתֵּר
+NotoSansHebrew-Regular.ttf	Hebr	rtl	שְׁמוּאֵל
+NotoSansHebrew-Regular.ttf	Hebr	rtl	(דוד)
+NotoSansHebrew-Regular.ttf	Hebr	rtl	שָׁלוֹם עֲלֵיכֶם
+
+# Devanagari: conjuncts, reph, i-matra reordering, joiners.
+NotoSansDevanagari-Regular.ttf	Deva	ltr	श्रीनिवास
+NotoSansDevanagari-Regular.ttf	Deva	ltr	कृष्णमूर्ति
+NotoSansDevanagari-Regular.ttf	Deva	ltr	हर्षवर्धन
+NotoSansDevanagari-Regular.ttf	Deva	ltr	प्रिया
+NotoSansDevanagari-Regular.ttf	Deva	ltr	लक्ष्मी
+NotoSansDevanagari-Regular.ttf	Deva	ltr	क्षत्रिय
+NotoSansDevanagari-Regular.ttf	Deva	ltr	ज्ञानेश्वर
+NotoSansDevanagari-Regular.ttf	Deva	ltr	द्विवेदी
+NotoSansDevanagari-Regular.ttf	Deva	ltr	पद्मा
+NotoSansDevanagari-Regular.ttf	Deva	ltr	अर्जुन
+NotoSansDevanagari-Regular.ttf	Deva	ltr	शर्मा
+NotoSansDevanagari-Regular.ttf	Deva	ltr	राष्ट्रपति
+NotoSansDevanagari-Regular.ttf	Deva	ltr	हिन्दी
+NotoSansDevanagari-Regular.ttf	Deva	ltr	विष्णु
+NotoSansDevanagari-Regular.ttf	Deva	ltr	सिंह
+NotoSansDevanagari-Regular.ttf	Deva	ltr	ऋषिकेश
+NotoSansDevanagari-Regular.ttf	Deva	ltr	दुर्गा
+NotoSansDevanagari-Regular.ttf	Deva	ltr	र्‍या
+NotoSansDevanagari-Regular.ttf	Deva	ltr	क्‌ष
+NotoSansDevanagari-Regular.ttf	Deva	ltr	क्‍ष
+NotoSansDevanagari-Regular.ttf	Deva	ltr	श्री राम
+
+# Tamil: two-part vowels, ligatures.
+NotoSansTamil-Regular.ttf	Taml	ltr	கொலம்போ
+NotoSansTamil-Regular.ttf	Taml	ltr	தமிழ்
+NotoSansTamil-Regular.ttf	Taml	ltr	ஸ்ரீ
+NotoSansTamil-Regular.ttf	Taml	ltr	லக்ஷ்மி
+NotoSansTamil-Regular.ttf	Taml	ltr	கோபால்
+NotoSansTamil-Regular.ttf	Taml	ltr	சௌந்தர்யா
+NotoSansTamil-Regular.ttf	Taml	ltr	மொழி
+NotoSansTamil-Regular.ttf	Taml	ltr	முருகன்
+NotoSansTamil-Regular.ttf	Taml	ltr	செல்வி
+NotoSansTamil-Regular.ttf	Taml	ltr	பொன்னம்பலம்
+NotoSansTamil-Regular.ttf	Taml	ltr	கௌரி
+NotoSansTamil-Regular.ttf	Taml	ltr	விஜய்
+NotoSansTamil-Regular.ttf	Taml	ltr	ராஜேஸ்வரி
+NotoSansTamil-Regular.ttf	Taml	ltr	கார்த்திக்
+NotoSansTamil-Regular.ttf	Taml	ltr	ஜெயலலிதா
+NotoSansTamil-Regular.ttf	Taml	ltr	நாகேஸ்வரன்
+
+# Sinhala: conjuncts with ZWJ, vowels around the consonant.
+NotoSansSinhala-Regular.ttf	Sinh	ltr	ශ්‍රී ලංකා
+NotoSansSinhala-Regular.ttf	Sinh	ltr	ප්‍රියන්ත
+NotoSansSinhala-Regular.ttf	Sinh	ltr	ක්‍රිෂාන්
+NotoSansSinhala-Regular.ttf	Sinh	ltr	චන්ද්‍රිකා
+NotoSansSinhala-Regular.ttf	Sinh	ltr	කෞශල්‍යා
+NotoSansSinhala-Regular.ttf	Sinh	ltr	කර්‍ම
+NotoSansSinhala-Regular.ttf	Sinh	ltr	මහින්ද
+NotoSansSinhala-Regular.ttf	Sinh	ltr	කුමාර
+NotoSansSinhala-Regular.ttf	Sinh	ltr	විජේසිංහ
+NotoSansSinhala-Regular.ttf	Sinh	ltr	පෙරේරා
+NotoSansSinhala-Regular.ttf	Sinh	ltr	දිල්රුක්ෂි
+NotoSansSinhala-Regular.ttf	Sinh	ltr	බණ්ඩාරනායක
+NotoSansSinhala-Regular.ttf	Sinh	ltr	රාජපක්ෂ
+NotoSansSinhala-Regular.ttf	Sinh	ltr	අනුර
+NotoSansSinhala-Regular.ttf	Sinh	ltr	සේනානායක
+NotoSansSinhala-Regular.ttf	Sinh	ltr	ගෝඨාභය
+NotoSansSinhala-Regular.ttf	Sinh	ltr	ශ්රී
+
+# Thai: stacked marks, sara am.
+NotoSansThai-Regular.ttf	Thai	ltr	สมชาย
+NotoSansThai-Regular.ttf	Thai	ltr	ใจดี
+NotoSansThai-Regular.ttf	Thai	ltr	ที่นี่
+NotoSansThai-Regular.ttf	Thai	ltr	ผู้
+NotoSansThai-Regular.ttf	Thai	ltr	น้ำ
+NotoSansThai-Regular.ttf	Thai	ltr	กุ้ง
+NotoSansThai-Regular.ttf	Thai	ltr	ปิ่น
+NotoSansThai-Regular.ttf	Thai	ltr	ฝั่ง
+NotoSansThai-Regular.ttf	Thai	ltr	ฟ้า
+NotoSansThai-Regular.ttf	Thai	ltr	ยิ่งลักษณ์
+NotoSansThai-Regular.ttf	Thai	ltr	ชินวัตร
+NotoSansThai-Regular.ttf	Thai	ltr	ประยุทธ์
+NotoSansThai-Regular.ttf	Thai	ltr	จันทร์โอชา
+NotoSansThai-Regular.ttf	Thai	ltr	ศรีสุข
+NotoSansThai-Regular.ttf	Thai	ltr	เพ็ญ
+NotoSansThai-Regular.ttf	Thai	ltr	สุวรรณภูมิ
+NotoSansThai-Regular.ttf	Thai	ltr	ญี่ปุ่น
+NotoSansThai-Regular.ttf	Thai	ltr	ฐานุตม์
+
+# Khmer: coeng, pre-base and two-part vowels.
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ខ្មែរ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	សុខា
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ស្រី
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ច័ន្ទ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ពេជ្រ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ស៊ីសុវត្ថិ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	សីហនុ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	កញ្ញា
+NotoSansKhmer-Regular.ttf	Khmr	ltr	វណ្ណា
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ធីតា
+NotoSansKhmer-Regular.ttf	Khmr	ltr	រតនា
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ព្រះ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ភ្នំពេញ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	សម្បត្តិ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ហ៊ុន
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ស្ត្រី
+NotoSansKhmer-Regular.ttf	Khmr	ltr	កើត
+NotoSansKhmer-Regular.ttf	Khmr	ltr	គឿន
+
+# Myanmar: medials, kinzi, stacked consonants.
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	မြန်မာ
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	အောင်ဆန်းစုကြည်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	ကျော်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	သိန်း
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	ဝင်း
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	ခင်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	မောင်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	အင်္ဂလိပ်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	သင်္ဘော
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	ရွှေ
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	မွှေး
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	ကြွ
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	လွှတ်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	သက္ကရာဇ်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	ဦးနု
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	ဌာန
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	ဗိုလ်ချုပ်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	ပြည်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	တက္ကသိုလ်
+
+# Runs with context around them.
+NotoNaskhArabic-Regular.ttf	Arab	rtl	م	مح	د
+NotoNaskhArabic-Regular.ttf	Arab	rtl	مح	-	مد
+NotoNaskhArabic-Regular.ttf	Arab	rtl	مد	مح	-
+NotoNaskhArabic-Regular.ttf	Arab	rtl	ح	مُ	َمَّد
+NotoNaskhArabic-Regular.ttf	Arab	rtl	ا	ل	-
+NotoNaskhArabic-Regular.ttf	Arab	rtl	ل	-	ا
+NotoNaskhArabic-Regular.ttf	Arab	rtl	ب	ا	ا
+NotoNaskhArabic-Regular.ttf	Arab	rtl	ی	-	‌ر
+NotoNaskhArabic-Regular.ttf	Arab	rtl	محمد	abc 	 xyz
+
+# Arabic-Indic digits, which run left to right.
+NotoNaskhArabic-Regular.ttf	Arab	ltr	٢٠٢٦

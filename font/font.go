@@ -1,17 +1,29 @@
 // Package font reads TrueType fonts for a PDF writer. It parses a font file,
 // tells which glyph a character has and how wide that glyph is, gives the
-// metrics a PDF font descriptor needs, and makes a subset of the file to
-// embed.
+// metrics a PDF font descriptor needs, shapes text, and makes a subset of the
+// file to embed.
 //
 // Only fonts with TrueType outlines (a glyf table) are read. Lengths are in
 // font units, of which [Font.UnitsPerEm] make one em. Font files are taken to
-// be untrusted: every offset and length in a file is checked before it is
-// used, and a file that is cut short or contradicts itself is refused.
+// be untrusted: every offset and length in a file is checked before this
+// package uses it, and a file that is cut short or contradicts itself is
+// refused.
+//
+// Scripts such as Arabic and Devanagari take more than one glyph a character:
+// letters change with their neighbours and move around them, as the font's
+// layout tables say. [Font.Shape] does that with
+// github.com/go-text/typesetting, a port of HarfBuzz, since a shaper of our
+// own would be a large thing to write and to get right; it is what the
+// package depends on beyond the standard library. The library reads the file
+// again, the first time a font is shaped with. Its panics become errors, but
+// it does not bound what a table made to abuse it costs in time and memory,
+// so shape only with fonts from a source that is not hostile.
 package font
 
 import (
 	"errors"
 	"fmt"
+	"sync"
 )
 
 // ErrUnsupported is returned, wrapped, for a font file this package does not
@@ -26,9 +38,11 @@ var ErrUnsupported = errors.New("font format not supported")
 var ErrNotEmbeddable = errors.New("the font's licence does not permit embedding")
 
 // Font is a parsed TrueType font: glyf outlines. It is safe for concurrent
-// use and never modified after Parse.
+// use, and nothing it says changes after Parse.
 type Font struct {
 	data []byte // the whole file
+
+	layout func() (*layout, error) // reads the file for shaping, once
 
 	name        string
 	unitsPerEm  int
@@ -61,6 +75,7 @@ func Parse(data []byte) (*Font, error) {
 		return nil, fmt.Errorf("font: CFF outlines: %w", ErrUnsupported)
 	}
 	f := &Font{data: data}
+	f.layout = sync.OnceValues(f.readLayout)
 	steps := []func(directory) error{
 		f.readHead, f.readMaxp, f.readHorizontal, f.readOutlines,
 		f.readOS2, f.readPost, f.readCmap, f.readName,

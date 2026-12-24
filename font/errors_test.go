@@ -45,6 +45,29 @@ func exercise(t testing.TB, f *font.Font, data []byte) {
 	}
 	exerciseSubset(t, f, data, gids)
 	exerciseSubset(t, f, data, []uint16{uint16(n - 1), 0xFFFF})
+	exerciseShape(t, f, "Latn", "Ame\u0301 fi")
+}
+
+// exerciseShape shapes text with the font, which may give an error and must
+// give only glyphs the font has, in clusters of the text.
+func exerciseShape(t testing.TB, f *font.Font, script, text string) {
+	t.Helper()
+	f.CanShape(script)
+	runes := []rune(text)
+	for _, rtl := range []bool{false, true} {
+		glyphs, err := f.Shape(runes, 0, len(runes), script, rtl)
+		if err != nil {
+			if !strings.HasPrefix(err.Error(), "font: ") {
+				t.Fatalf("Shape: error %q", err)
+			}
+			continue
+		}
+		for _, g := range glyphs {
+			if int(g.GID) >= f.NumGlyphs() || g.Cluster < 0 || g.Cluster >= len(runes) {
+				t.Fatalf("Shape: glyph %d of cluster %d, with %d glyphs and %d characters", g.GID, g.Cluster, f.NumGlyphs(), len(runes))
+			}
+		}
+	}
 }
 
 // exerciseSubset makes a subset of the font read from data. When the glyphs
