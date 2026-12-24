@@ -33,6 +33,12 @@ func resolve(d Direction, s string) Direction {
 	if d != Auto {
 		return d
 	}
+	return FirstStrong(s, LeftToRight)
+}
+
+// FirstStrong returns the direction of the paragraph s by its first strong
+// character (UAX #9, rules P2 and P3), or other when it has none.
+func FirstStrong(s string, other Direction) Direction {
 	isolates := 0 // whose contents say nothing of the paragraph
 	for _, r := range s {
 		if r < 0x80 {
@@ -57,7 +63,33 @@ func resolve(d Direction, s string) Direction {
 			}
 		}
 	}
-	return LeftToRight
+	return other
+}
+
+// HasRightToLeft reports whether s holds a character that runs right to
+// left: a Hebrew, Arabic or other such letter, or an Arabic number.
+func HasRightToLeft(s string) bool {
+	for _, r := range s {
+		if r < 0x590 {
+			continue
+		}
+		p, _ := bidi.LookupRune(r)
+		switch p.Class() {
+		case bidi.R, bidi.AL, bidi.AN:
+			return true
+		}
+	}
+	return false
+}
+
+// Graphemes returns where each grapheme of rs ends: what a reader takes for
+// one character (UAX #29), which nothing divides.
+func Graphemes(rs []rune) []int {
+	var ends []int
+	for _, g := range measurer().graphemes(rs) {
+		ends = append(ends, g.to)
+	}
+	return ends
 }
 
 // simple reports whether r is shown by its own glyph, after the one before

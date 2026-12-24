@@ -48,6 +48,8 @@ func clean(s string) ([]string, error) {
 	for line := range strings.SplitSeq(s, "\n") {
 		line = strings.Map(func(r rune) rune {
 			switch {
+			case joiner(r):
+				return r // spelled keeps it or not
 			case r == 0xad, r == 0x61c, r >= 0x200b && r <= 0x200f, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x2060, r == 0xfeff:
 				return -1
 			// A byte that is not UTF-8 is read as utf8.RuneError.
@@ -58,7 +60,7 @@ func clean(s string) ([]string, error) {
 			}
 			return r
 		}, line)
-		lines = append(lines, strings.TrimSpace(line))
+		lines = append(lines, strings.TrimSpace(spelled(line)))
 	}
 	if format != 0 {
 		return nil, fmt.Errorf("text holds the format character %U, which is not seen for what it is", format)
@@ -75,6 +77,63 @@ func clean(s string) ([]string, error) {
 	return lines, nil
 }
 
+// joiner reports whether r is the zero-width non-joiner or joiner, U+200C or
+// U+200D.
+func joiner(r rune) bool { return r == 0x200c || r == 0x200d }
+
+// joiningScripts are the scripts that spell with joiners: their letters join,
+// or form conjuncts.
+var joiningScripts = []*unicode.RangeTable{
+	unicode.Arabic, unicode.Syriac, unicode.Mongolian, unicode.Nko, unicode.Adlam, unicode.Hanifi_Rohingya,
+	unicode.Devanagari, unicode.Bengali, unicode.Gurmukhi, unicode.Gujarati, unicode.Oriya, unicode.Tamil,
+	unicode.Telugu, unicode.Kannada, unicode.Malayalam, unicode.Sinhala, unicode.Khmer, unicode.Myanmar,
+	unicode.Tibetan, unicode.Balinese, unicode.Javanese, unicode.Sundanese, unicode.Tai_Tham, unicode.Meetei_Mayek,
+	unicode.Limbu, unicode.Lepcha, unicode.Chakma, unicode.Brahmi, unicode.Grantha, unicode.Newa, unicode.Tirhuta,
+	unicode.Sharada, unicode.Modi, unicode.Kaithi,
+}
+
+// joiningScript returns which of joiningScripts r belongs to, or nil.
+func joiningScript(r rune) *unicode.RangeTable {
+	for _, t := range joiningScripts {
+		if unicode.Is(t, r) {
+			return t
+		}
+	}
+	return nil
+}
+
+// spelled drops the joiners of a line that do not spell anything: it keeps
+// one, the first of a run of them, between two characters of one script that
+// joins. A mark that takes its script from its base counts as that script.
+func spelled(line string) string {
+	if !strings.ContainsFunc(line, joiner) {
+		return line
+	}
+	var (
+		out     strings.Builder
+		script  *unicode.RangeTable // of the character before
+		pending rune                // the first joiner since
+	)
+	for _, r := range line {
+		if joiner(r) {
+			if pending == 0 {
+				pending = r
+			}
+			continue
+		}
+		of := script
+		if !unicode.Is(unicode.Inherited, r) {
+			of = joiningScript(r)
+		}
+		if pending != 0 && of != nil && of == script {
+			out.WriteRune(pending)
+		}
+		pending, script = 0, of
+		out.WriteRune(r)
+	}
+	return out.String()
+}
+
 // nothing reports whether s has nothing to show, and nothing to refuse.
 func nothing(s string) bool {
 	lines, err := clean(s)
@@ -87,14 +146,32 @@ type style struct {
 	fallback []*font.Font
 	size     float64
 	color    color.Color
+	// base is the direction of the layout, which a paragraph with no strong
+	// character of its own takes.
+	base draw.Direction
 }
 
 func (s style) text(lines ...string) draw.Text {
 	return draw.Text{Lines: lines, Font: s.font, Fallback: s.fallback, Size: s.size}
 }
 
-// height is the height of a line that holds the given text, or of a plain one.
-func (s style) height(lines ...string) float64 { return draw.LineHeight(s.text(lines...)) }
+// direction returns the direction the paragraph p is set in.
+func (s style) direction(p string) draw.Direction { return draw.FirstStrong(p, s.base) }
+
+// width returns the width of p set on one line in direction dir.
+func (s style) width(dir draw.Direction, p string) (float64, error) {
+	t := s.text()
+	t.Direction = dir
+	return draw.Width(t, p)
+}
+
+// height is the height of a line that holds p, set in direction dir; with ""
+// that of a plain line.
+func (s style) height(dir draw.Direction, p string) float64 {
+	t := s.text(p)
+	t.Direction = dir
+	return draw.LineHeight(t)
+}
 
 // with returns the style in another colour.
 func (s style) with(c color.Color) style {
@@ -108,12 +185,77 @@ func (s style) wrap(where string, width float64, src string) ([]draw.Line, error
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
-	if lines == nil {
-		return nil, nil
+	var out []draw.Line
+	for _, p := range lines {
+		broken, err := s.broken(where, width, s.direction(p), p)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, broken...)
 	}
-	out, err := draw.Break(s.text(lines...), width)
+	return out, nil
+}
+
+// broken breaks the cleaned paragraph p, set in direction dir, to width.
+func (s style) broken(where string, width float64, dir draw.Direction, p string) ([]draw.Line, error) {
+	t := s.text(p)
+	t.Direction = dir
+	out, err := draw.Break(t, width)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
+	}
+	return out, nil
+}
+
+// isolate returns p between the marks that keep its order to itself (FSI and
+// PDI), which takes the direction of its first strong character.
+func isolate(p string) string { return "\u2068" + p + "\u2069" }
+
+// about returns the lines of a signer's role and contact, either of which may
+// be empty; together they share a line. When one of them runs right to left,
+// or the layout does, each is isolated, so that neither disturbs the order of
+// the other or of a telephone number, and the line runs as the layout does.
+// An isolate does not reach past the end of a line, so two that do not fit
+// one take their own lines.
+func (s style) about(where string, width float64, role, contact, separator string) ([]draw.Line, error) {
+	var parts []string
+	for _, p := range []string{role, contact} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	rtl := s.base == draw.RightToLeft
+	// A contact is an address or a number, which a right-to-left line would
+	// show in another order, alone as well.
+	apart := len(parts) == 2 && (rtl || draw.HasRightToLeft(role) || draw.HasRightToLeft(contact)) ||
+		len(parts) == 1 && rtl && contact != "" && !draw.HasRightToLeft(contact)
+	if !apart {
+		return s.wrap(where, width, strings.Join(parts, separator))
+	}
+	isolated := make([]string, len(parts))
+	for i, p := range parts {
+		isolated[i] = isolate(p)
+	}
+	line := strings.Join(isolated, separator)
+	w, err := s.width(s.base, line)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", where, err)
+	}
+	if w <= width {
+		return []draw.Line{{Text: line, Direction: s.base}}, nil
+	}
+	var out []draw.Line
+	if role != "" {
+		if out, err = s.wrap(where, width, role); err != nil {
+			return nil, err
+		}
+	}
+	if contact != "" {
+		broken, err := s.broken(where, width, draw.FirstStrong(contact, draw.LeftToRight), contact)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, broken...)
 	}
 	return out, nil
 }
@@ -122,52 +264,60 @@ func (s style) wrap(where string, width float64, src string) ([]draw.Line, error
 // than the widest page holds.
 const maxOneLine = 8192
 
-// line returns src as one line, and its width. All of it must be text the
-// fonts can show.
-func (s style) line(where, src string) (string, float64, error) {
+// line returns src as one line, its direction and its width. All of it must
+// be text the fonts can show.
+func (s style) line(where, src string) (string, draw.Direction, float64, error) {
 	lines, err := clean(src)
 	if err != nil {
-		return "", 0, fmt.Errorf("%s: %w", where, err)
+		return "", 0, 0, fmt.Errorf("%s: %w", where, err)
 	}
 	text := strings.Join(lines, " ")
-	width, err := draw.Width(s.text(), text)
+	dir := s.direction(text)
+	width, err := s.width(dir, text)
 	if err != nil {
-		return "", 0, fmt.Errorf("%s: %w", where, err)
+		return "", 0, 0, fmt.Errorf("%s: %w", where, err)
 	}
-	return text, width, nil
+	return text, dir, width, nil
 }
 
 // oneLine returns src as one line no wider than width, shortened with an
-// ellipsis when it is wider. All of src must be text the fonts can show.
-func (s style) oneLine(where string, width float64, src string) (string, error) {
-	text, w, err := s.line(where, src)
+// ellipsis when it is wider, and its direction, which a shortened line keeps,
+// so that the ellipsis stands where reading ends. It is cut between graphemes.
+// All of src must be text the fonts can show.
+func (s style) oneLine(where string, width float64, src string) (string, draw.Direction, error) {
+	text, dir, w, err := s.line(where, src)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	runes := []rune(text)
-	if len(runes) > maxOneLine {
-		runes = runes[:maxOneLine]
-	} else if w <= width {
-		return text, nil
+	if len(runes) <= maxOneLine && w <= width {
+		return text, dir, nil
+	}
+	// Where it may be cut: the character after the bound says whether a
+	// grapheme ends at it.
+	ends := draw.Graphemes(runes[:min(len(runes), maxOneLine+1)])
+	for len(ends) > 0 && ends[len(ends)-1] > maxOneLine {
+		ends = ends[:len(ends)-1]
 	}
 	fits := func(x string) bool {
-		w, err := draw.Width(s.text(), x)
+		w, err := s.width(dir, x)
 		return err == nil && w <= width
 	}
 	ellipsis := "…"
-	if _, err := draw.Width(s.text(), ellipsis); err != nil {
+	if _, err := s.width(dir, ellipsis); err != nil {
 		ellipsis = "..."
 	}
 	best := ellipsis
-	for lo, hi := 1, len(runes); lo <= hi; {
+	for lo, hi := 0, len(ends)-1; lo <= hi; {
 		mid := (lo + hi) / 2
-		if x := strings.TrimSpace(string(runes[:mid])) + ellipsis; fits(x) {
+		cut := strings.TrimRightFunc(strings.TrimSpace(string(runes[:ends[mid]])), joiner)
+		if x := cut + ellipsis; fits(x) {
 			best, lo = x, mid+1
 		} else {
 			hi = mid - 1
 		}
 	}
-	return best, nil
+	return best, dir, nil
 }
 
 // sheet is what is on one page.
@@ -188,7 +338,7 @@ type cell struct {
 	x, width float64
 	style    *style
 	text     string
-	dir      stamp.Direction // of the paragraph the line was broken off
+	dir      draw.Direction // of the paragraph the line was broken off
 	align    stamp.Align
 }
 
@@ -196,22 +346,23 @@ func (c cell) height() float64 {
 	if c.style == nil {
 		return 0
 	}
-	return c.style.height(c.text)
+	return c.style.height(c.dir, c.text)
 }
 
-// put sets the cell's line with its top at top. The mark's rectangle is the
-// line's height, and wider than the column by what text keeps from the sides
-// of its box, so that the text starts, or ends, where the column does.
-func (c cell) put(s *sheet, top float64) {
+// put sets the cell's line in the row with its top at top and height h. The
+// mark's rectangle is the row's height, so that the cells beside each other
+// stand on one baseline, and wider than the column by what text keeps from
+// the sides of its box, so that the text starts, or ends, where the column
+// does.
+func (c cell) put(s *sheet, top, h float64) {
 	if c.style == nil || c.text == "" {
 		return
 	}
-	h := c.height()
 	in := draw.Inset(1.25*c.width, h)
 	t := c.style
 	s.add(stamp.Mark{
 		Rect: [4]float64{c.x - in, top - h, c.x + c.width + in, top},
-		Text: &stamp.Text{Lines: []string{c.text}, Font: t.font, Fallback: t.fallback, Size: t.size, Color: t.color, Align: c.align, Direction: c.dir},
+		Text: &stamp.Text{Lines: []string{c.text}, Font: t.font, Fallback: t.fallback, Size: t.size, Color: t.color, Align: c.align, Direction: stamp.Direction(c.dir)},
 	})
 }
 
@@ -219,20 +370,9 @@ func (c cell) put(s *sheet, top float64) {
 func column(x, width float64, s style, lines []draw.Line) []cell {
 	out := make([]cell, len(lines))
 	for i, l := range lines {
-		out[i] = cell{x: x, width: width, style: &s, text: l.Text, dir: direction(l.Direction)}
+		out[i] = cell{x: x, width: width, style: &s, text: l.Text, dir: l.Direction}
 	}
 	return out
-}
-
-// direction returns the direction of a broken line as stamp names it.
-func direction(d draw.Direction) stamp.Direction {
-	switch d {
-	case draw.LeftToRight:
-		return stamp.LeftToRight
-	case draw.RightToLeft:
-		return stamp.RightToLeft
-	}
-	return stamp.Auto
 }
 
 // row is a piece of a block that is never divided: its height, and what puts
@@ -257,9 +397,10 @@ func rowsOf(columns ...[]cell) []row {
 				rows[i].h = max(rows[i].h, c[i].height())
 			}
 		}
+		h := rows[i].h
 		rows[i].put = func(s *sheet, top float64) {
 			for _, c := range cells {
-				c.put(s, top)
+				c.put(s, top, h)
 			}
 		}
 	}
@@ -521,11 +662,15 @@ func Layout(r Record, opts Options) (pages [][2]float64, marks []stamp.Mark, err
 	if w < 400 {
 		margin = 36
 	}
+	base := draw.LeftToRight
+	if opts.RightToLeft {
+		base = draw.RightToLeft
+	}
 	regular := func(size float64, c color.Color) style {
-		return style{font: opts.Font, fallback: opts.Fallback, size: size, color: c}
+		return style{font: opts.Font, fallback: opts.Fallback, size: size, color: c, base: base}
 	}
 	bold := func(size float64, c color.Color) style {
-		return style{font: opts.Bold, fallback: opts.Fallback, size: size, color: c}
+		return style{font: opts.Bold, fallback: opts.Fallback, size: size, color: c, base: base}
 	}
 	l := &layout{
 		opts: opts, left: margin, right: w - margin, width: w - 2*margin,
@@ -544,46 +689,68 @@ func Layout(r Record, opts Options) (pages [][2]float64, marks []stamp.Mark, err
 	if nothing(title) {
 		title = opts.Labels.Title
 	}
-	running, err := l.running.oneLine("title", l.width, title)
+	running, runningDir, err := l.running.oneLine("title", l.width, title)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	line := l.running.height()
-	rule := margin + line + 4 // the footer's hairline
-	p := &pager{top: h - margin, later: h - margin - line - 4.5 - 10, bottom: rule + 0.5 + 10}
-	p.place(l.blocks)
+	// The running title and the footer have the room their scripts take, a
+	// plain line's at least.
+	line := l.running.height(base, "")
+	runH := max(line, l.running.height(runningDir, running))
 
-	// The page labels are set in full, and the footer's text has what the
-	// widest of them leaves, the same on every page.
-	of := len(p.sheets)
-	numbers := make([]string, of)
-	widest := 0.0
-	for i := range numbers {
-		number, w, err := l.running.line("page label", opts.Labels.Page(i+1, of))
-		if err != nil {
+	// The footer's height, and the page labels', show only when the pages are
+	// counted; a taller one than was allowed for lays the pages out again.
+	var (
+		p       *pager
+		numbers []cell
+		footer  cell
+		footH   = line
+		rule    float64
+	)
+	for {
+		rule = margin + footH + 4 // the footer's hairline
+		p = &pager{top: h - margin, later: h - margin - runH - 4.5 - 10, bottom: rule + 0.5 + 10}
+		p.place(l.blocks)
+
+		// The page labels are set in full, and the footer's text has what the
+		// widest of them leaves, the same on every page.
+		of := len(p.sheets)
+		numbers = make([]cell, of)
+		widest, tallest := 0.0, line
+		for i := range numbers {
+			number, dir, w, err := l.running.line("page label", opts.Labels.Page(i+1, of))
+			if err != nil {
+				return nil, nil, err
+			}
+			numbers[i] = cell{style: &l.running, text: number, dir: dir, align: stamp.Right}
+			widest, tallest = max(widest, w), max(tallest, numbers[i].height())
+		}
+		if widest > l.width/2 {
+			return nil, nil, fmt.Errorf("page label: %.0f points wide, more than half of the %.0f between the margins", widest, l.width)
+		}
+		for i := range numbers {
+			numbers[i].x, numbers[i].width = l.right-widest, widest
+		}
+		footer = cell{x: l.left, width: min(footerShare*l.width, l.width-widest-gutter), style: &l.running}
+		if footer.text, footer.dir, err = l.running.oneLine("footer", footer.width, opts.Footer); err != nil {
 			return nil, nil, err
 		}
-		numbers[i], widest = number, max(widest, w)
-	}
-	if widest > l.width/2 {
-		return nil, nil, fmt.Errorf("page label: %.0f points wide, more than half of the %.0f between the margins", widest, l.width)
-	}
-	footerWidth := min(footerShare*l.width, l.width-widest-gutter)
-	footer, err := l.running.oneLine("footer", footerWidth, opts.Footer)
-	if err != nil {
-		return nil, nil, err
+		if tallest = max(tallest, footer.height()); tallest <= footH {
+			break
+		}
+		footH = tallest
 	}
 
 	for i, s := range p.sheets {
 		if i > 0 {
-			cell{x: l.left, width: l.width, style: &l.running, text: running}.put(s, h-margin)
-			y := h - margin - line - 4
+			cell{x: l.left, width: l.width, style: &l.running, text: running, dir: runningDir}.put(s, h-margin, runH)
+			y := h - margin - runH - 4
 			s.fill(l.left, y-0.5, l.right, y, hairline)
 		}
 		s.fill(l.left, rule, l.right, rule+0.5, hairline)
-		cell{x: l.left, width: footerWidth, style: &l.running, text: footer}.put(s, margin+line)
-		cell{x: l.right - widest, width: widest, style: &l.running, text: numbers[i], align: stamp.Right}.put(s, margin+line)
+		footer.put(s, margin+footH, footH)
+		numbers[i].put(s, margin+footH, footH)
 
 		pages = append(pages, [2]float64{w, h})
 		for _, m := range s.marks {
@@ -591,7 +758,29 @@ func Layout(r Record, opts Options) (pages [][2]float64, marks []stamp.Mark, err
 			marks = append(marks, m)
 		}
 	}
+	if opts.RightToLeft {
+		mirror(marks, w)
+	}
 	return pages, marks, nil
+}
+
+// mirror turns a layout of pages of the given width into its right-to-left
+// one: every mark moves to the other side of the page's middle, and text
+// keeps to the other side of its rectangle. Pictures and shapes are not
+// themselves flipped.
+func mirror(marks []stamp.Mark, width float64) {
+	for i := range marks {
+		m := &marks[i]
+		m.Rect[0], m.Rect[2] = width-m.Rect[2], width-m.Rect[0]
+		if t := m.Text; t != nil {
+			switch t.Align {
+			case stamp.Left:
+				t.Align = stamp.Right
+			case stamp.Right:
+				t.Align = stamp.Left
+			}
+		}
+	}
 }
 
 // head is the title, the subtitle, the logo and the rule under them.
@@ -729,7 +918,7 @@ func (l *layout) card(where string, s Signer) (*block, error) {
 		return nil, err
 	}
 	if name == nil {
-		name = []draw.Line{{}}
+		name = []draw.Line{{Direction: l.name.base}}
 	}
 	rows := rowsOf(column(x, width, l.name, name))
 	first := rows[0]
@@ -740,26 +929,23 @@ func (l *layout) card(where string, s Signer) (*block, error) {
 	}
 
 	// The role and the contact share a line.
-	var about []string
-	for _, part := range []struct{ where, text string }{{", role", s.Role}, {", contact", s.Contact}} {
+	var about [2]string
+	for i, part := range []struct{ where, text string }{{", role", s.Role}, {", contact", s.Contact}} {
 		lines, err := clean(part.text)
 		if err != nil {
 			return nil, fmt.Errorf("%s%s: %w", where, part.where, err)
 		}
-		text := strings.Join(lines, " ")
-		if text == "" {
-			continue
-		}
-		if _, err := l.label.wrap(where+part.where, width, text); err != nil {
+		about[i] = strings.Join(lines, " ")
+		// Each is measured by itself first, so that an error names it.
+		if _, err := l.label.wrap(where+part.where, width, about[i]); err != nil {
 			return nil, err
 		}
-		about = append(about, text)
 	}
 	separator := " · "
-	if _, err := draw.Width(l.label.text(), separator); err != nil {
+	if _, err := l.label.width(l.label.base, separator); err != nil {
 		separator = " - "
 	}
-	lines, err := l.label.wrap(where+", role and contact", width, strings.Join(about, separator))
+	lines, err := l.label.about(where+", role and contact", width, about[0], about[1], separator)
 	if err != nil {
 		return nil, err
 	}
@@ -864,7 +1050,7 @@ func (l *layout) events(r Record) error {
 		}
 		rows := rowsOf(column(timeX, timeW, l.body, when), middle, column(whoX, whoW, l.body, who))
 		if len(rows) == 0 {
-			rows = []row{space(l.body.height())}
+			rows = []row{space(l.body.height(l.body.base, ""))}
 		}
 		b := &block{pad: rowPad, rows: rows, table: header}
 		if i%2 == 1 {

@@ -49,7 +49,7 @@ func keep(t *testing.T, name string, b []byte) {
 	}
 }
 
-func parse(t *testing.T, data []byte) *font.Font {
+func parse(t testing.TB, data []byte) *font.Font {
 	t.Helper()
 	f, err := font.Parse(data)
 	if err != nil {
@@ -159,8 +159,9 @@ func margin(width float64) float64 {
 }
 
 // checkLayout checks that the marks are on their pages within the margins,
-// that every line of text fits its rectangle, and that no text lies on
-// another text or on an image.
+// that every line of text fits its rectangle, across and, with all its
+// fonts reach, up and down, and that no text lies on another text, on an
+// image or on a hairline.
 func checkLayout(t *testing.T, pages [][2]float64, marks []stamp.Mark) {
 	t.Helper()
 	const eps = 1e-6
@@ -171,13 +172,18 @@ func checkLayout(t *testing.T, pages [][2]float64, marks []stamp.Mark) {
 		}
 		byPage[m.Page-1] = append(byPage[m.Page-1], m)
 		if text := m.Text; text != nil {
-			width, err := draw.Width(draw.Text{Font: text.Font, Fallback: text.Fallback, Size: text.Size}, text.Lines[0])
+			one := draw.Text{Lines: text.Lines, Font: text.Font, Fallback: text.Fallback, Size: text.Size, Direction: draw.Direction(text.Direction)}
+			width, err := draw.Width(one, text.Lines[0])
 			if err != nil {
 				t.Fatalf("page %d: %q: %v", m.Page, text.Lines, err)
 			}
 			rw, rh := m.Rect[2]-m.Rect[0], m.Rect[3]-m.Rect[1]
 			if room := rw - 2*draw.Inset(rw, rh); len(text.Lines) != 1 || width > room+eps {
 				t.Errorf("page %d: %q is %v points wide, in %v", m.Page, text.Lines, width, room)
+			}
+			// A line's height holds every font that shapes a part of it.
+			if high := draw.LineHeight(one); high > rh+eps {
+				t.Errorf("page %d: %q is %v points high, in %v", m.Page, text.Lines, high, rh)
 			}
 		}
 		w, h := pages[m.Page-1][0], pages[m.Page-1][1]
@@ -192,7 +198,8 @@ func checkLayout(t *testing.T, pages [][2]float64, marks []stamp.Mark) {
 	for n, page := range byPage {
 		var content []stamp.Mark
 		for _, m := range page {
-			if m.Text != nil || m.Image != nil || m.Shape != 0 {
+			hairline := m.Fill != nil && m.Rect[3]-m.Rect[1] < 1
+			if m.Text != nil || m.Image != nil || m.Shape != 0 || hairline {
 				content = append(content, m)
 			}
 		}

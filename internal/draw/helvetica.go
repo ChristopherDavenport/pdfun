@@ -75,5 +75,5 @@ const helveticaFont = "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encod
 
 // errNoGlyph is the error for a character no font of the text can show.
 func errNoGlyph(r rune) error {
-	return fmt.Errorf("no font of the text can show %q", r)
+	return fmt.Errorf("no font of the text can show %q (%U)", r, r)
 }

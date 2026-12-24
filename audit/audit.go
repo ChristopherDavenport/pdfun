@@ -7,32 +7,65 @@
 // The record holds what the caller says, and nothing of it is checked: the
 // signatures that vouch for it are those made on the finished file.
 //
+// # Scripts and fonts
+//
+// A record is set in Options.Font, Options.Bold for titles and names, and, a
+// character those cannot show, the first of Options.Fallback that can. An
+// application supplies a font for each script its signers, documents and
+// labels use: fonts with TrueType outlines, such as the Noto families (Noto
+// Naskh Arabic, Noto Sans Hebrew, Noto Sans Devanagari and so on). Without
+// Options.Font the text is in Helvetica, which has the characters of
+// Windows-1252 only and, not being embedded, no bold: give Bold, or Font and
+// Bold, for one.
+//
+// Right-to-left text and scripts whose letters join or move are ordered and
+// shaped as their fonts say. A character that no font has is an error that
+// names where it is and the character ("signer 2, name: no font of the text
+// can show '中' (U+4E2D)"); a script whose letters a font has, but not the
+// layout tables to set it, is stamp.ErrScript. Nothing is replaced or left
+// out, so an application that lays out a signer's name and words with Layout
+// when the signer is invited finds out then, not at the signing.
+//
+// # Direction
+//
+// Each line runs as its first strong character does, and a line with none,
+// such as a number, as the layout does: left to right, or right to left with
+// Options.RightToLeft. In a left-to-right layout text stays on the left
+// whatever its direction, and in a right-to-left one on the right. A signer's
+// role and contact share a line; where they might disturb each other, each is
+// isolated from the other, or has its own lines. In a right-to-left layout a
+// telephone number written with spaces in any other place shows its groups
+// from the right.
+//
 // # Text from strangers
 //
 // Names, user agents and reasons for declining come from strangers. Every
 // string is split into lines at CR LF, LF and CR. Other control characters,
 // the line and paragraph separators U+2028 and U+2029 and bytes that are not
-// UTF-8 become a space. Zero-width characters (U+200B to U+200D, U+2060,
-// U+FEFF), the soft hyphen (U+00AD) and the characters that direct
-// bidirectional text (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to
-// U+2069) are dropped, since they can make text read differently than it is
-// recorded. Spaces at the ends of a line are dropped, and so are blank lines
-// at the ends of a string.
+// UTF-8 become a space. Zero-width characters (U+200B, U+2060, U+FEFF), the
+// soft hyphen (U+00AD) and the characters that direct bidirectional text
+// (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) are dropped,
+// since they can make text read differently than it is recorded. Spaces at
+// the ends of a line are dropped, and so are blank lines at the ends of a
+// string.
 //
-// Every other format character (Unicode's category Cf), a character that no
-// font has and a script that needs shaping or runs right to left are each an
-// error that names where it is ("signer 2, name: ..."); they are never
-// replaced or left out. Errors count from 1. A format character is refused
-// whether or not a font has it, since it is not seen for what it is.
+// The zero-width non-joiner and joiner (U+200C, U+200D) are spelling in
+// Persian, Urdu, Sinhala, the scripts of India and others: they say which
+// letters join. One is kept between two characters of the same such script,
+// marks counting as characters, and the first of several; everywhere else,
+// at the ends of a word of such a script too, they are dropped like the rest.
+//
+// Every other format character (Unicode's category Cf) is an error that names
+// where it is, whether or not a font has it, since it is not seen for what it
+// is. Errors count from 1.
 //
 // # Limits
 //
-// Text is set as package stamp sets it: one glyph for each character,
-// without kerning. Lines are broken between words, and within a word that is
-// wider than its column; where a line is broken, spaces between its words
-// become single ones. Without Options.Font the text is in Helvetica, which
-// has the characters of Windows-1252 only and, not being embedded, no bold:
-// give Bold, or Font and Bold, for one.
+// Lines are broken between words, and within a word that is wider than its
+// column between its characters, never within one; text of a script written
+// without spaces, such as Thai, is broken where the line ends. Where a line
+// is broken, spaces between its words become single ones, and each line is
+// ordered and shaped by itself.
 //
 // Every value is set in full, however long, over as many pages as it takes.
 // Only the footer and the title above the later pages are each one line,
@@ -125,6 +158,11 @@ type Options struct {
 	TimeFormat string         // of the events' times; "2006-01-02 15:04:05 MST" when empty
 	Labels     Labels
 	Footer     string // on every page, left, such as an envelope id
+	// RightToLeft mirrors the pages, for a record in a language written right
+	// to left, such as Arabic, Hebrew, Persian or Urdu: what is on the left is
+	// on the right, the table's columns run from the right and text keeps to
+	// the right. The words are still the caller's: see Labels and TimeFormat.
+	RightToLeft bool
 	// Created is the creation date of the document Create makes; left out
 	// when zero.
 	Created time.Time
@@ -134,7 +172,8 @@ type Options struct {
 }
 
 // Labels are the record's own words, for other languages. An empty one is
-// the English default.
+// the English default, and Page's numbers are written as the function writes
+// them.
 type Labels struct {
 	Title, Signers, Events, Time, Event, Who, Notes string
 	Page                                            func(n, of int) string // "Page 1 of 3"
@@ -224,7 +263,11 @@ func blank(r Record, opts Options, pages [][2]float64) (file []byte, idAt int, e
 	if err != nil {
 		return nil, 0, fmt.Errorf("language: %w", err)
 	}
-	catalog := []byte("<</Type /Catalog /Pages 2 0 R /ViewerPreferences <</DisplayDocTitle true>>")
+	catalog := []byte("<</Type /Catalog /Pages 2 0 R /ViewerPreferences <</DisplayDocTitle true")
+	if opts.RightToLeft {
+		catalog = append(catalog, " /Direction /R2L"...)
+	}
+	catalog = append(catalog, ">>"...)
 	if lang := strings.Join(language, " "); lang != "" {
 		catalog = incr.AppendText(append(catalog, " /Lang "...), lang)
 	}
@@ -274,6 +317,13 @@ func blank(r Record, opts Options, pages [][2]float64) (file []byte, idAt int, e
 
 // infoTitle is the title of a created document: the record's title, and its
 // subtitle after a dash. Layout has refused what cannot be shown of them.
+//
+// The two are not isolated from each other as text on a page is (see
+// Options.RightToLeft): this is data a reader shows in its window's title or
+// its file list, with its own ordering and fonts, where an invisible control
+// may well show as a box, and would be found by those who search or compare
+// titles. The worst without one is that the dash and subtitle of a
+// right-to-left title stand on the other side.
 func infoTitle(r Record, opts Options) string {
 	oneLine := func(s string) string {
 		lines, _ := clean(s)
