@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"net/http"
@@ -493,6 +494,61 @@ func TestAddPagesCounts(t *testing.T) {
 			_, err := stamp.ApplyBytes(pdftest.Build("1.7", "", objs...), nil, add)
 			if err == nil || errors.Is(err, stamp.ErrPageCount) || !strings.HasPrefix(err.Error(), "page tree: ") {
 				t.Errorf("err = %v, want the loop refused", err)
+			}
+		})
+	}
+}
+
+// TestArabic draws Arabic on a turned page, as content and as an annotation:
+// the letters are shaped, the line runs right to left and its characters are
+// there for those who copy it.
+func TestArabic(t *testing.T) {
+	arabic, err := font.Parse(testfonts.Arabic())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "محمد"
+	in := pdftest.Build("1.7", "",
+		"<</Type /Catalog /Pages 2 0 R>>", "<</Type /Pages /Kids [3 0 R] /Count 1>>", "<</Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Rotate 90>>")
+	mark := stamp.Mark{Page: 1, Rect: [4]float64{10, 20, 110, 50}, Text: &stamp.Text{Lines: []string{name}, Font: arabic, Size: 12}}
+	for label, annotate := range map[string]bool{"content": false, "annotation": true} {
+		t.Run(label, func(t *testing.T) {
+			out, err := stamp.ApplyBytes(in, []stamp.Mark{mark}, stamp.Options{Annotations: annotate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			keep(t, "arabic-"+label, out)
+			page := open(t, out).Page(1).V
+			var form pdf.Value
+			if annotate {
+				form = page.Key("Annots").Index(0).Key("AP").Key("N")
+				if got := form.Key("Matrix").String(); got != "[0 1 -1 0 0 0]" {
+					t.Errorf("/Matrix %s, want the appearance turned back", got)
+				}
+			} else {
+				forms := page.Key("Resources").Key("XObject")
+				form = forms.Key(forms.Keys()[0])
+				c := page.Key("Contents")
+				if last := streamOf(t, c.Index(c.Len()-1)); !strings.Contains(last, "q 0 1 -1 0 300 0 cm /") {
+					t.Errorf("content %q, want the turned page's matrix", last)
+				}
+			}
+			content := streamOf(t, form)
+			fonts := form.Key("Resources").Key("Font")
+			f := fonts.Key(fonts.Keys()[0])
+			if f.Key("Encoding").Name() != "Identity-H" || !strings.HasSuffix(f.Key("BaseFont").Name(), "+"+arabic.Name()) {
+				t.Errorf("font %s", f.String())
+			}
+			// The last letter lies first, and each letter is another glyph than
+			// the one its character has alone.
+			if got, want := pdftest.Copied(t, content, streamOf(t, f.Key("ToUnicode"))), "دمحم"; got != want {
+				t.Errorf("the glyphs stand for %q from the left, want %q", got, want)
+			}
+			for _, r := range name {
+				gid, _ := arabic.Glyph(r)
+				if strings.Contains(content, fmt.Sprintf("<%04x>", gid)) {
+					t.Errorf("the glyph of %q alone is shown", r)
+				}
 			}
 		})
 	}

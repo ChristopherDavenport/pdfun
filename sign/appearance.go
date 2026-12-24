@@ -32,13 +32,17 @@ type Appearance struct {
 	Rect [4]float64
 	// Image is drawn scaled to fit and centred, its transparency kept.
 	Image image.Image
-	// Text are the lines of text, centred vertically.
+	// Text are the lines of text, centred vertically and set from the left.
+	// Right-to-left text and scripts whose letters join or move are ordered
+	// and shaped as their fonts say, each line in the direction of its first
+	// strong character.
 	Text []string
 	// Font is the text's font, embedded with the glyphs used. Without one
 	// the text is set in Helvetica, a standard font that is not embedded:
 	// it shows the characters of Windows-1252 only, and the file is no
 	// longer PDF/A if it was. A character Font lacks is set in the first
-	// of Fallback that has it; a character none has is refused.
+	// of Fallback that has it; a character none has is refused. A font has
+	// TrueType outlines; give one for each script of the text.
 	Font     *font.Font
 	Fallback []*font.Font
 	// FontSize is the text's size in points; 0 fits it to the rectangle,

@@ -305,6 +305,37 @@ func TestAppearanceTurned(t *testing.T) {
 	}
 }
 
+// TestAppearanceArabic: a visible signature in Arabic on a turned page is
+// shaped, runs right to left and keeps its characters.
+func TestAppearanceArabic(t *testing.T) {
+	p := pdftest.NewPKI(t)
+	arabic, err := font.Parse(testfonts.Arabic())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := pdftest.Build("1.7", "",
+		"<</Type /Catalog /Pages 2 0 R>>", "<</Type /Pages /Kids [3 0 R] /Count 1>>", "<</Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Rotate 90>>")
+	const name = "محمد"
+	out, err := fieldOpts{appearance: &sign.Appearance{Rect: [4]float64{10, 20, 110, 50}, Text: []string{name}, Font: arabic}}.sign(t, p, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.VerifyOurs(t, out, 1)
+	ap := catalog(t, out).Key("AcroForm").Key("Fields").Index(0).Key("AP").Key("N")
+	if got := ap.Key("Matrix").String(); got != "[0 1 -1 0 0 0]" {
+		t.Errorf("/Matrix %s, want the appearance turned back", got)
+	}
+	fonts := ap.Key("Resources").Key("Font")
+	f := fonts.Key(fonts.Keys()[0])
+	if f.Key("Encoding").Name() != "Identity-H" || !strings.HasSuffix(f.Key("BaseFont").Name(), "+"+arabic.Name()) {
+		t.Errorf("font %s", f.String())
+	}
+	content := streamOf(t, ap)
+	if got, want := pdftest.Copied(t, content, streamOf(t, f.Key("ToUnicode"))), "دمحم"; got != want {
+		t.Errorf("the glyphs stand for %q from the left, want %q", got, want)
+	}
+}
+
 // TestAppearanceFont checks text set in an embedded font, with a fallback
 // for the characters it lacks.
 func TestAppearanceFont(t *testing.T) {
