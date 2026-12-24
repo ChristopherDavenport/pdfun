@@ -29,13 +29,20 @@
 // # Direction
 //
 // Each line runs as its first strong character does, and a line with none,
-// such as a number, as the layout does: left to right, or right to left with
-// Options.RightToLeft. In a left-to-right layout text stays on the left
-// whatever its direction, and in a right-to-left one on the right. A signer's
-// role and contact share a line; where they might disturb each other, each is
-// isolated from the other, or has its own lines. In a right-to-left layout a
-// telephone number written with spaces in any other place shows its groups
-// from the right.
+// such as a number, a date or a telephone number, left to right, in both
+// layouts. In a left-to-right layout text stays on the left whatever its
+// direction, and in a right-to-left one, Options.RightToLeft, on the right. A
+// signer's role and contact share a line, which runs as the layout does;
+// where they might disturb each other, each is isolated from the other, or
+// has its own lines.
+//
+// After right-to-left letters the bidirectional algorithm (UAX #9) shows the
+// parts of a date such as 2026-05-04 from the right, as another date. So in
+// every line that holds right-to-left characters each number written in
+// parts, a date, a time, a version, a network address, an amount, a reference
+// such as INV-2026-001 or a telephone number that starts with + or 00, is
+// isolated as left to right. The text of Layout's marks holds U+2066 and
+// U+2069 around it; what is copied from the file does not.
 //
 // # Text from strangers
 //
@@ -51,9 +58,10 @@
 //
 // The zero-width non-joiner and joiner (U+200C, U+200D) are spelling in
 // Persian, Urdu, Sinhala, the scripts of India and others: they say which
-// letters join. One is kept between two characters of the same such script,
-// marks counting as characters, and the first of several; everywhere else,
-// at the ends of a word of such a script too, they are dropped like the rest.
+// letters join. One is kept after a virama, also at the end of a word, as old
+// spellings of Malayalam and half forms need, and between two characters of
+// the same such script, marks counting as characters; of several the first.
+// Everywhere else they are dropped like the rest.
 //
 // Every other format character (Unicode's category Cf) is an error that names
 // where it is, whether or not a font has it, since it is not seen for what it
@@ -161,7 +169,9 @@ type Options struct {
 	// RightToLeft mirrors the pages, for a record in a language written right
 	// to left, such as Arabic, Hebrew, Persian or Urdu: what is on the left is
 	// on the right, the table's columns run from the right and text keeps to
-	// the right. The words are still the caller's: see Labels and TimeFormat.
+	// the right. It does not change which way a line runs, which its own
+	// characters say. The words are still the caller's: see Labels and
+	// TimeFormat.
 	RightToLeft bool
 	// Created is the creation date of the document Create makes; left out
 	// when zero.

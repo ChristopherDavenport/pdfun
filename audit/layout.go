@@ -15,6 +15,7 @@ import (
 	"github.com/christopherdavenport/pdfun/font"
 	"github.com/christopherdavenport/pdfun/internal/draw"
 	"github.com/christopherdavenport/pdfun/stamp"
+	"golang.org/x/text/unicode/norm"
 )
 
 // withDefaults returns the labels with the English words for those not set.
@@ -102,18 +103,26 @@ func joiningScript(r rune) *unicode.RangeTable {
 	return nil
 }
 
-// spelled drops the joiners of a line that do not spell anything: it keeps
-// one, the first of a run of them, between two characters of one script that
-// joins. A mark that takes its script from its base counts as that script.
+// spelled drops the joiners of a line that do not spell anything. It keeps
+// one, the first of a run of them, after a virama, whatever follows (RFC
+// 5892, appendix A), and between two characters of one script that joins. A
+// mark that takes its script from its base counts as that script.
 func spelled(line string) string {
 	if !strings.ContainsFunc(line, joiner) {
 		return line
 	}
 	var (
 		out     strings.Builder
-		script  *unicode.RangeTable // of the character before
+		last    rune                // the character before
+		script  *unicode.RangeTable // and its script
 		pending rune                // the first joiner since
 	)
+	keep := func(between bool) {
+		if pending != 0 && (virama(last) || between) {
+			out.WriteRune(pending)
+		}
+		pending = 0
+	}
 	for _, r := range line {
 		if joiner(r) {
 			if pending == 0 {
@@ -125,13 +134,18 @@ func spelled(line string) string {
 		if !unicode.Is(unicode.Inherited, r) {
 			of = joiningScript(r)
 		}
-		if pending != 0 && of != nil && of == script {
-			out.WriteRune(pending)
-		}
-		pending, script = 0, of
+		keep(of != nil && of == script)
+		last, script = r, of
 		out.WriteRune(r)
 	}
+	keep(false)
 	return out.String()
+}
+
+// virama reports whether r is a virama: a mark of canonical combining class
+// 9.
+func virama(r rune) bool {
+	return r != 0 && norm.NFD.PropertiesString(string(r)).CCC() == 9
 }
 
 // nothing reports whether s has nothing to show, and nothing to refuse.
@@ -146,8 +160,7 @@ type style struct {
 	fallback []*font.Font
 	size     float64
 	color    color.Color
-	// base is the direction of the layout, which a paragraph with no strong
-	// character of its own takes.
+	// base is the direction of the layout.
 	base draw.Direction
 }
 
@@ -155,8 +168,10 @@ func (s style) text(lines ...string) draw.Text {
 	return draw.Text{Lines: lines, Font: s.font, Fallback: s.fallback, Size: s.size}
 }
 
-// direction returns the direction the paragraph p is set in.
-func (s style) direction(p string) draw.Direction { return draw.FirstStrong(p, s.base) }
+// direction returns the direction the paragraph p is set in: that of its
+// first strong character, and left to right without one, as a number is
+// read.
+func direction(p string) draw.Direction { return draw.FirstStrong(p, draw.LeftToRight) }
 
 // width returns the width of p set on one line in direction dir.
 func (s style) width(dir draw.Direction, p string) (float64, error) {
@@ -187,7 +202,7 @@ func (s style) wrap(where string, width float64, src string) ([]draw.Line, error
 	}
 	var out []draw.Line
 	for _, p := range lines {
-		broken, err := s.broken(where, width, s.direction(p), p)
+		broken, err := s.broken(where, width, direction(p), p)
 		if err != nil {
 			return nil, err
 		}
@@ -196,27 +211,45 @@ func (s style) wrap(where string, width float64, src string) ([]draw.Line, error
 	return out, nil
 }
 
-// broken breaks the cleaned paragraph p, set in direction dir, to width.
+// broken breaks the cleaned paragraph p, set in direction dir, to width. Its
+// numbers are isolated before it is broken, so that the pieces of one that is
+// broken are too.
 func (s style) broken(where string, width float64, dir draw.Direction, p string) ([]draw.Line, error) {
-	t := s.text(p)
+	marked := isolateNumbers(p)
+	t := s.text(marked)
 	t.Direction = dir
 	out, err := draw.Break(t, width)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
+	if marked != p {
+		for i := range out {
+			out[i].Text = settled(out[i].Text, out[i].Direction)
+		}
+	}
 	return out, nil
 }
 
-// isolate returns p between the marks that keep its order to itself (FSI and
-// PDI), which takes the direction of its first strong character.
-func isolate(p string) string { return "\u2068" + p + "\u2069" }
+// isolate returns p, its numbers isolated, between the marks that keep its
+// order to itself, in the direction of its first strong character: FSI and
+// PDI, or, where an isolated number would hide that character from FSI, the
+// mark of that direction.
+func isolate(p string) string {
+	marked, open := isolateNumbers(p), "\u2068" // FSI
+	if marked != p {
+		open = string(lri)
+		if direction(p) == draw.RightToLeft {
+			open = "\u2067" // RLI
+		}
+	}
+	return open + marked + string(pdi)
+}
 
 // about returns the lines of a signer's role and contact, either of which may
-// be empty; together they share a line. When one of them runs right to left,
-// or the layout does, each is isolated, so that neither disturbs the order of
-// the other or of a telephone number, and the line runs as the layout does.
-// An isolate does not reach past the end of a line, so two that do not fit
-// one take their own lines.
+// be empty; together they share a line, which runs as the layout does. When
+// one of them runs right to left, or the layout does, each is isolated, so
+// that neither disturbs the order of the other. An isolate does not reach
+// past the end of a line, so two that do not fit one take their own lines.
 func (s style) about(where string, width float64, role, contact, separator string) ([]draw.Line, error) {
 	var parts []string
 	for _, p := range []string{role, contact} {
@@ -224,19 +257,11 @@ func (s style) about(where string, width float64, role, contact, separator strin
 			parts = append(parts, p)
 		}
 	}
-	rtl := s.base == draw.RightToLeft
-	// A contact is an address or a number, which a right-to-left line would
-	// show in another order, alone as well.
-	apart := len(parts) == 2 && (rtl || draw.HasRightToLeft(role) || draw.HasRightToLeft(contact)) ||
-		len(parts) == 1 && rtl && contact != "" && !draw.HasRightToLeft(contact)
+	apart := len(parts) == 2 && (s.base == draw.RightToLeft || draw.HasRightToLeft(role) || draw.HasRightToLeft(contact))
 	if !apart {
 		return s.wrap(where, width, strings.Join(parts, separator))
 	}
-	isolated := make([]string, len(parts))
-	for i, p := range parts {
-		isolated[i] = isolate(p)
-	}
-	line := strings.Join(isolated, separator)
+	line := isolate(role) + separator + isolate(contact)
 	w, err := s.width(s.base, line)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
@@ -244,35 +269,31 @@ func (s style) about(where string, width float64, role, contact, separator strin
 	if w <= width {
 		return []draw.Line{{Text: line, Direction: s.base}}, nil
 	}
-	var out []draw.Line
-	if role != "" {
-		if out, err = s.wrap(where, width, role); err != nil {
-			return nil, err
-		}
+	out, err := s.wrap(where, width, role)
+	if err != nil {
+		return nil, err
 	}
-	if contact != "" {
-		broken, err := s.broken(where, width, draw.FirstStrong(contact, draw.LeftToRight), contact)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, broken...)
+	broken, err := s.wrap(where, width, contact)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	return append(out, broken...), nil
 }
 
 // maxOneLine bounds the characters tried for a line that is shortened: more
 // than the widest page holds.
 const maxOneLine = 8192
 
-// line returns src as one line, its direction and its width. All of it must
-// be text the fonts can show.
+// line returns src as one line, with its numbers isolated, its direction and
+// its width. All of it must be text the fonts can show.
 func (s style) line(where, src string) (string, draw.Direction, float64, error) {
 	lines, err := clean(src)
 	if err != nil {
 		return "", 0, 0, fmt.Errorf("%s: %w", where, err)
 	}
 	text := strings.Join(lines, " ")
-	dir := s.direction(text)
+	dir := direction(text)
+	text = isolateNumbers(text)
 	width, err := s.width(dir, text)
 	if err != nil {
 		return "", 0, 0, fmt.Errorf("%s: %w", where, err)
@@ -310,14 +331,29 @@ func (s style) oneLine(where string, width float64, src string) (string, draw.Di
 	best := ellipsis
 	for lo, hi := 0, len(ends)-1; lo <= hi; {
 		mid := (lo + hi) / 2
-		cut := strings.TrimRightFunc(strings.TrimSpace(string(runes[:ends[mid]])), joiner)
-		if x := cut + ellipsis; fits(x) {
+		cut := trimCut(runes[:ends[mid]])
+		if x := settled(cut, dir) + ellipsis; fits(x) {
 			best, lo = x, mid+1
 		} else {
 			hi = mid - 1
 		}
 	}
 	return best, dir, nil
+}
+
+// trimCut returns the start of a line that is cut off, without what would
+// stand alone before the ellipsis: spaces, a joiner that no virama holds, and
+// the marks of an isolate, which paired puts back where they are needed.
+func trimCut(rs []rune) string {
+	for n := len(rs); n > 0; n-- {
+		r := rs[n-1]
+		if unicode.IsSpace(r) || r == lri || r == pdi || joiner(r) && !(n > 1 && virama(rs[n-2])) {
+			rs = rs[:n-1]
+			continue
+		}
+		break
+	}
+	return strings.TrimSpace(string(rs))
 }
 
 // sheet is what is on one page.
@@ -696,7 +732,7 @@ func Layout(r Record, opts Options) (pages [][2]float64, marks []stamp.Mark, err
 
 	// The running title and the footer have the room their scripts take, a
 	// plain line's at least.
-	line := l.running.height(base, "")
+	line := l.running.height(draw.LeftToRight, "")
 	runH := max(line, l.running.height(runningDir, running))
 
 	// The footer's height, and the page labels', show only when the pages are
@@ -918,7 +954,7 @@ func (l *layout) card(where string, s Signer) (*block, error) {
 		return nil, err
 	}
 	if name == nil {
-		name = []draw.Line{{Direction: l.name.base}}
+		name = []draw.Line{{Direction: draw.LeftToRight}}
 	}
 	rows := rowsOf(column(x, width, l.name, name))
 	first := rows[0]
@@ -1050,7 +1086,7 @@ func (l *layout) events(r Record) error {
 		}
 		rows := rowsOf(column(timeX, timeW, l.body, when), middle, column(whoX, whoW, l.body, who))
 		if len(rows) == 0 {
-			rows = []row{space(l.body.height(l.body.base, ""))}
+			rows = []row{space(l.body.height(draw.LeftToRight, ""))}
 		}
 		b := &block{pad: rowPad, rows: rows, table: header}
 		if i%2 == 1 {

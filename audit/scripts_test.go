@@ -413,6 +413,8 @@ func TestJoiners(t *testing.T) {
 		{"before an inherited mark", "ی" + zwnj + "\u064eر", "ی" + zwnj + "\u064eر"},
 		{"the first of a run", "ی" + zwnj + zwj + zwnj + "ر", "ی" + zwnj + "ر"},
 		{"over what is dropped", "ی\u200b" + zwj + "\u202e\u200f" + zwnj + "ر", "ی" + zwj + "ر"},
+		{"a half form at the end", "क्" + zwj, "क्" + zwj},
+		{"after a virama before a space and a stop", "क्" + zwj + " क्" + zwnj + "।", "क्" + zwj + " क्" + zwnj + "।"},
 		{"Latin", "pay" + zwnj + "pal" + zwj + ".com", "paypal.com"},
 		{"a Latin mark", "a\u0301" + zwnj + "ب", "a\u0301ب"},
 		{"two scripts", "ی" + zwnj + "क", "یक"},
@@ -538,14 +540,13 @@ func TestRightToLeft(t *testing.T) {
 			t.Errorf("%q: alignment %d, want %d", m.Text.Lines, o.Text.Align, want)
 		}
 	}
-	// A line with no strong character takes the layout's direction; others
-	// keep their own.
-	for line, want := range map[string]stamp.Direction{"12 000": stamp.RightToLeft, "Alan Turing": stamp.LeftToRight, "Envelope": stamp.LeftToRight} {
-		if got := find(t, turned, line).Text.Direction; got != want {
-			t.Errorf("%q: direction %d, want %d", line, got, want)
-		}
-		if got := find(t, marks, line).Text.Direction; got != stamp.LeftToRight {
-			t.Errorf("%q in a left-to-right layout: direction %d", line, got)
+	// A line runs as its characters say in either layout, and one with no
+	// strong character left to right.
+	for _, line := range []string{"12 000", "Alan Turing", "Envelope"} {
+		for _, m := range []stamp.Mark{find(t, turned, line), find(t, marks, line)} {
+			if m.Text.Direction != stamp.LeftToRight {
+				t.Errorf("%q: direction %d", line, m.Text.Direction)
+			}
 		}
 	}
 	for _, opts := range []audit.Options{ltr, rtl} {

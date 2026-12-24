@@ -181,6 +181,9 @@ func checkLayout(t *testing.T, pages [][2]float64, marks []stamp.Mark) {
 			if room := rw - 2*draw.Inset(rw, rh); len(text.Lines) != 1 || width > room+eps {
 				t.Errorf("page %d: %q is %v points wide, in %v", m.Page, text.Lines, width, room)
 			}
+			if !isolatesPair(text.Lines[0]) {
+				t.Errorf("page %d: isolates that do not pair in %+q", m.Page, text.Lines[0])
+			}
 			// A line's height holds every font that shapes a part of it.
 			if high := draw.LineHeight(one); high > rh+eps {
 				t.Errorf("page %d: %q is %v points high, in %v", m.Page, text.Lines, high, rh)
@@ -211,6 +214,23 @@ func checkLayout(t *testing.T, pages [][2]float64, marks []stamp.Mark) {
 			}
 		}
 	}
+}
+
+// isolatesPair reports whether every isolate of a line is opened and closed
+// on it.
+func isolatesPair(line string) bool {
+	open := 0
+	for _, r := range line {
+		switch {
+		case r >= 0x2066 && r <= 0x2068:
+			open++
+		case r == 0x2069:
+			if open--; open < 0 {
+				return false
+			}
+		}
+	}
+	return open == 0
 }
 
 func describe(m stamp.Mark) string {
