@@ -2,15 +2,19 @@ package draw
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"math"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/christopherdavenport/pdfun/internal/incr"
 	"github.com/christopherdavenport/pdfun/internal/pdftest"
 	"github.com/christopherdavenport/pdfun/internal/xref"
+	"github.com/christopherdavenport/pdfun/jpg"
 	"github.com/digitorus/pdf"
 )
 
@@ -574,5 +578,118 @@ func TestImageRefused(t *testing.T) {
 				t.Errorf("error = %v, want one with %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// photo returns a test JPEG file, with an Exif orientation unless it is 0.
+func photo(t *testing.T, name string, orientation byte) *jpg.Image {
+	t.Helper()
+	b, err := os.ReadFile("../../jpg/testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if orientation != 0 {
+		exif := "\xFF\xE1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00" + string(orientation) + "\x00\x00\x00\x00\x00\x00\x00"
+		b = slices.Concat(b[:2], []byte(exif), b[2:])
+	}
+	m, err := jpg.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// TestJPEG: a JPEG picture is written once, with its own data, and described
+// as it is stored.
+func TestJPEG(t *testing.T) {
+	for _, tt := range []struct{ name, space string }{
+		{"video-001.q50.420.jpeg", "DeviceRGB"},
+		{"video-001.q50.420.progressive.jpeg", "DeviceRGB"},
+		{"video-001.rgb.jpeg", "DeviceRGB"},
+		{"video-005.gray.q50.2x2.jpeg", "DeviceGray"},
+		{"video-001.cmyk.jpeg", "DeviceCMYK"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			in, u := document(t)
+			c := New(u)
+			m := photo(t, tt.name, 6)
+			for range 2 {
+				f := c.Form(10, 10)
+				if err := f.Image(m, [4]float64{0, 0, 10, 10}); err != nil {
+					t.Fatal(err)
+				}
+				f.Add(identity)
+			}
+			var b bytes.Buffer
+			b.Write(in)
+			if _, err := u.WriteTo(&b); err != nil {
+				t.Fatal(err)
+			}
+			if n := bytes.Count(b.Bytes(), m.Data()); n != 1 {
+				t.Errorf("the data are in the file %d times", n)
+			}
+			r, _, err := xref.Open(bytes.NewReader(b.Bytes()), int64(b.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			images := objects(t, r, "Image")
+			if len(images) != 1 {
+				t.Fatalf("%d images", len(images))
+			}
+			v := images[0].v
+			w, h := m.Stored()
+			if v.Key("Width").Int64() != int64(w) || v.Key("Height").Int64() != int64(h) || v.Key("BitsPerComponent").Int64() != 8 ||
+				v.Key("Filter").Name() != "DCTDecode" || v.Key("ColorSpace").Name() != tt.space || v.Key("Length").Int64() != int64(len(m.Data())) {
+				t.Errorf("image %v", v)
+			}
+			want := ""
+			if tt.space == "DeviceCMYK" {
+				want = "[1 0 1 0 1 0 1 0]"
+			}
+			if d := v.Key("Decode"); (d.Kind() != pdf.Null) != (want != "") || want != "" && d.String() != want {
+				t.Errorf("Decode %v, want %s", d, want)
+			}
+		})
+	}
+}
+
+// TestJPEGTurned: the matrix of a picture takes each of its pixels to where the
+// picture has it when upright, in the middle of the box.
+func TestJPEGTurned(t *testing.T) {
+	box := [4]float64{10, 20, 210, 120}
+	for orientation := byte(1); orientation <= 8; orientation++ {
+		in, u := document(t)
+		c := New(u)
+		m := photo(t, "video-001.q50.420.jpeg", orientation)
+		if m.Orientation() != int(orientation) {
+			t.Fatalf("orientation %d, want %d", m.Orientation(), orientation)
+		}
+		f := c.Form(300, 300)
+		if err := f.Image(m, box); err != nil {
+			t.Fatal(err)
+		}
+		ref := f.Add(identity)
+		content := data(t, formObj(t, written(t, in, u), ref))
+		var a [6]float64
+		if _, err := fmt.Sscanf(content, "q %g %g %g %g %g %g cm", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5]); err != nil {
+			t.Fatalf("%q: %v", content, err)
+		}
+		if strings.Contains(content, "-0 ") {
+			t.Errorf("a zero with a sign in %q", content)
+		}
+		sw, sh := m.Stored()
+		size := m.Bounds().Size()
+		scale := min(200/float64(size.X), 100/float64(size.Y))
+		left, top := 110-scale*float64(size.X)/2, 70+scale*float64(size.Y)/2
+		stored := photo(t, "video-001.q50.420.jpeg", 0)
+		for _, p := range []image.Point{{0, 0}, {sw - 1, 0}, {0, sh - 1}, {sw - 1, sh - 1}, {40, 70}, {101, 13}} {
+			// The middle of the pixel on the unit square, whose top is 1.
+			px, py := (float64(p.X)+0.5)/float64(sw), 1-(float64(p.Y)+0.5)/float64(sh)
+			x := int(math.Floor((a[0]*px + a[2]*py + a[4] - left) / scale))
+			y := int(math.Floor((top - (a[1]*px + a[3]*py + a[5])) / scale))
+			if got, want := m.At(x, y), stored.At(p.X, p.Y); got != want {
+				t.Errorf("orientation %d: pixel %v is drawn at %d, %d, where the picture has %v, not %v", orientation, p, x, y, got, want)
+			}
+		}
 	}
 }

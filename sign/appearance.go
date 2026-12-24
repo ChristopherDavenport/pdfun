@@ -32,7 +32,8 @@ type Appearance struct {
 	// box and rotation; package inspect gives the pages' sizes. A field
 	// the document has keeps its own page and rectangle.
 	Rect [4]float64
-	// Image is drawn scaled to fit and centred, its transparency kept.
+	// Image is drawn scaled to fit and centred, its transparency kept. Give
+	// a JPEG file as package jpg reads it, and it is embedded as it is.
 	Image image.Image
 	// Text are the lines of text, centred vertically and set from the left.
 	// Right-to-left text and scripts whose letters join or move are ordered

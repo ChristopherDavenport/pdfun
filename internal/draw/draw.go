@@ -24,6 +24,7 @@ import (
 
 	"github.com/christopherdavenport/pdfun/font"
 	"github.com/christopherdavenport/pdfun/internal/incr"
+	"github.com/christopherdavenport/pdfun/jpg"
 	"github.com/digitorus/pdf"
 	"github.com/go-text/typesetting/bidi"
 	"github.com/go-text/typesetting/segmenter"
@@ -46,7 +47,8 @@ type Context struct {
 // placed is an image written to the update.
 type placed struct {
 	ref  pdf.Ptr
-	w, h float64 // in pixels
+	w, h float64    // in pixels, as shown
+	turn [6]float64 // takes the unit square to itself, the image upright
 }
 
 // New returns a context that writes to u.
@@ -203,21 +205,56 @@ func (f *Form) Image(img image.Image, box [4]float64) error {
 	bw, bh := box[2]-box[0], box[3]-box[1]
 	scale := min(bw/p.w, bh/p.h)
 	dw, dh := p.w*scale, p.h*scale
+	x, y := box[0]+(bw-dw)/2, box[1]+(bh-dh)/2
+	m := p.turn
 	name := "Im" + strconv.Itoa(int(p.ref.GetID()))
 	use(&f.xobj, resource{name: name, ref: p.ref})
-	f.content = fmt.Appendf(f.content, "q %s 0 0 %s %s %s cm /%s Do Q\n", num(dw), num(dh), num(box[0]+(bw-dw)/2), num(box[1]+(bh-dh)/2), name)
+	f.content = fmt.Appendf(f.content, "q %s %s %s %s %s %s cm /%s Do Q\n",
+		num(m[0]*dw), num(m[1]*dh), num(m[2]*dw), num(m[3]*dh), num(x+m[4]*dw), num(y+m[5]*dh), name)
 	return nil
 }
 
-// maxImagePixels bounds the size of an image.
+// turns are the matrices that show a picture upright, by its Exif
+// orientation, on the unit square an image is drawn on.
+var turns = [9][6]float64{
+	1: {1, 0, 0, 1, 0, 0},
+	2: {-1, 0, 0, 1, 1, 0},  // mirrored
+	3: {-1, 0, 0, -1, 1, 1}, // upside down
+	4: {1, 0, 0, -1, 0, 1},  // mirrored, upside down
+	5: {0, -1, -1, 0, 1, 1}, // mirrored, on its side
+	6: {0, -1, 1, 0, 0, 1},  // to be turned right
+	7: {0, 1, 1, 0, 0, 0},   // mirrored, on its other side
+	8: {0, 1, -1, 0, 1, 0},  // to be turned left
+}
+
+// maxImagePixels bounds the size of an image that is written as its pixels.
 const maxImagePixels = 1 << 24
 
-// image writes img as an image XObject, 8-bit RGB with its alpha as a soft
-// mask when it has any; an image drawn before is not written again.
-func (c *Context) image(img image.Image) (placed, error) {
+// ImageSize returns the width and height of an image in pixels, and an error
+// for one that cannot be drawn: none, an empty one or one too large. A JPEG
+// picture is as large as package jpg takes.
+func ImageSize(img image.Image) (w, h int, err error) {
 	// A nil pointer in the interface, as a failed decode leaves, is none either.
 	if v := reflect.ValueOf(img); img == nil || v.Kind() == reflect.Pointer && v.IsNil() {
-		return placed{}, errors.New("no image")
+		return 0, 0, errors.New("no image")
+	}
+	b := img.Bounds()
+	w, h = b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return 0, 0, errors.New("the image is empty")
+	}
+	if _, ok := img.(*jpg.Image); !ok && w > maxImagePixels/h {
+		return 0, 0, fmt.Errorf("the image has more than %d pixels", maxImagePixels)
+	}
+	return w, h, nil
+}
+
+// image writes img as an image XObject; an image drawn before is not written
+// again.
+func (c *Context) image(img image.Image) (placed, error) {
+	w, h, err := ImageSize(img)
+	if err != nil {
+		return placed{}, err
 	}
 	// Images are compared as map keys, which panics for a type that cannot be.
 	comparable := reflect.TypeOf(img).Comparable()
@@ -226,16 +263,36 @@ func (c *Context) image(img image.Image) (placed, error) {
 			return p, nil
 		}
 	}
-	b := img.Bounds()
-	w, h := b.Dx(), b.Dy()
-	if w <= 0 || h <= 0 {
-		return placed{}, errors.New("the image is empty")
+	p := placed{w: float64(w), h: float64(h), turn: turns[1]}
+	if photo, ok := img.(*jpg.Image); ok {
+		p.ref, p.turn = c.jpeg(photo), turns[photo.Orientation()]
+	} else if p.ref, err = c.pixels(img, w, h); err != nil {
+		return placed{}, err
 	}
-	if w > maxImagePixels/h {
-		return placed{}, fmt.Errorf("the image has more than %d pixels", maxImagePixels)
+	if comparable {
+		c.images[img] = p
 	}
+	return p, nil
+}
+
+// jpeg writes a JPEG picture as it is (ISO 32000-2, 7.4.8).
+func (c *Context) jpeg(m *jpg.Image) pdf.Ptr {
+	w, h := m.Stored()
+	space := "/DeviceRGB"
+	switch m.Components() {
+	case 1:
+		space = "/DeviceGray"
+	case 4:
+		space = "/DeviceCMYK /Decode [1 0 1 0 1 0 1 0]" // the samples are inverted
+	}
+	return c.u.Add(incr.StreamBody(fmt.Appendf(nil, "/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace %s /BitsPerComponent 8 /Filter /DCTDecode\n", w, h, space), m.Data()))
+}
+
+// pixels writes the w by h pixels of img, 8-bit RGB with their alpha as a soft
+// mask when there is any.
+func (c *Context) pixels(img image.Image, w, h int) (pdf.Ptr, error) {
 	n := image.NewNRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(n, n.Bounds(), img, b.Min, draw.Src)
+	draw.Draw(n, n.Bounds(), img, img.Bounds().Min, draw.Src)
 	rgb := make([]byte, 0, 3*w*h)
 	alpha := make([]byte, 0, w*h)
 	opaque := true
@@ -248,20 +305,16 @@ func (c *Context) image(img image.Image) (placed, error) {
 	if !opaque {
 		z, err := deflate(alpha)
 		if err != nil {
-			return placed{}, err
+			return pdf.Ptr{}, err
 		}
 		mask := c.u.Add(incr.StreamBody(fmt.Appendf(nil, "/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode\n", w, h), z))
 		dict = append(incr.AppendRef(append(dict, "/SMask "...), mask), '\n')
 	}
 	z, err := deflate(rgb)
 	if err != nil {
-		return placed{}, err
+		return pdf.Ptr{}, err
 	}
-	p := placed{ref: c.u.Add(incr.StreamBody(dict, z)), w: float64(w), h: float64(h)}
-	if comparable {
-		c.images[img] = p
-	}
-	return p, nil
+	return c.u.Add(incr.StreamBody(dict, z)), nil
 }
 
 func deflate(data []byte) ([]byte, error) {

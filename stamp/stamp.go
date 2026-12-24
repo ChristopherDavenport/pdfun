@@ -142,7 +142,8 @@ type Mark struct {
 	Rect [4]float64
 	// Fill paints the rectangle.
 	Fill color.Color
-	// Image is drawn scaled to fit and centred, its transparency kept.
+	// Image is drawn scaled to fit and centred, its transparency kept. Give
+	// a JPEG file as package jpg reads it, and it is embedded as it is.
 	Image image.Image
 	Text  *Text
 	// Shape is drawn in the middle, as large as fits, in Color, which is

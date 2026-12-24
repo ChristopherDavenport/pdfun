@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -645,9 +644,6 @@ const (
 // The shares of the width of the event table's columns.
 const timeShare, eventShare, whoShare = 0.26, 0.42, 0.32
 
-// maxImagePixels is the size of an image package stamp takes.
-const maxImagePixels = 1 << 24
-
 // labelWidth is the width of the labels' column in a column of the given
 // width: its share, or more where that would break words such as "Serial
 // number" holds.
@@ -657,21 +653,12 @@ func labelWidth(width float64) float64 {
 
 // fit returns the size of an image scaled to fit in width by height.
 func fit(where string, img image.Image, width, height float64) (w, h float64, err error) {
-	// A nil pointer in the interface has no bounds to ask for.
-	v := reflect.ValueOf(img)
-	null := v.Kind() == reflect.Pointer && v.IsNil()
-	var b image.Rectangle
-	if !null {
-		b = img.Bounds()
+	pw, ph, err := draw.ImageSize(img)
+	if err != nil {
+		return 0, 0, fmt.Errorf("%s: %w", where, err)
 	}
-	if b.Dx() <= 0 || b.Dy() <= 0 {
-		return 0, 0, fmt.Errorf("%s: the image is empty", where)
-	}
-	if b.Dx() > maxImagePixels/b.Dy() {
-		return 0, 0, fmt.Errorf("%s: the image has more than %d pixels", where, maxImagePixels)
-	}
-	scale := min(width/float64(b.Dx()), height/float64(b.Dy()))
-	w, h = float64(b.Dx())*scale, float64(b.Dy())*scale
+	scale := min(width/float64(pw), height/float64(ph))
+	w, h = float64(pw)*scale, float64(ph)*scale
 	if w < 1 || h < 1 {
 		return 0, 0, fmt.Errorf("%s: too narrow or too flat to be seen", where)
 	}

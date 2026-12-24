@@ -29,6 +29,7 @@ import (
 	"github.com/christopherdavenport/pdfun/internal/signtest"
 	"github.com/christopherdavenport/pdfun/internal/testfonts"
 	"github.com/christopherdavenport/pdfun/internal/xref"
+	"github.com/christopherdavenport/pdfun/jpg"
 	"github.com/christopherdavenport/pdfun/ltv"
 	"github.com/christopherdavenport/pdfun/stamp"
 	"github.com/christopherdavenport/pdfun/verify"
@@ -968,8 +969,8 @@ func TestErrors(t *testing.T) {
 		{"image too narrow", signer(audit.Signer{Image: image.NewGray(image.Rect(0, 0, 2, 1000))}), audit.Options{}, "signer 2, image: too narrow or too flat to be seen", false},
 		{"logo too flat", audit.Record{Logo: image.NewGray(image.Rect(0, 0, 1000, 2))}, audit.Options{}, "logo: too narrow or too flat to be seen", false},
 		{"logo too narrow", audit.Record{Logo: image.NewGray(image.Rect(0, 0, 2, 1000))}, audit.Options{}, "logo: too narrow or too flat to be seen", false},
-		{"image a nil pointer", signer(audit.Signer{Image: (*image.NRGBA)(nil)}), audit.Options{}, "signer 2, image: the image is empty", false},
-		{"logo a nil pointer", audit.Record{Logo: (*image.Gray)(nil)}, audit.Options{}, "logo: the image is empty", false},
+		{"image a nil pointer", signer(audit.Signer{Image: (*image.NRGBA)(nil)}), audit.Options{}, "signer 2, image: no image", false},
+		{"logo a nil pointer", audit.Record{Logo: (*image.Gray)(nil)}, audit.Options{}, "logo: no image", false},
 		{"page too narrow", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{299, 800}}, "page size", false},
 		{"page too low", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{600, 399}}, "page size", false},
 		{"page too large", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{600, 14401}}, "page size", false},
@@ -1270,5 +1271,38 @@ func TestBrokenLinesKeepTheirDirection(t *testing.T) {
 	}
 	if lines < 2 {
 		t.Fatalf("the note is on %d lines, want it broken", lines)
+	}
+}
+
+// TestPhotographs: a JPEG file is in the certificate as it is, once, in a place
+// of the shape it has when upright.
+func TestPhotographs(t *testing.T) {
+	b, err := os.ReadFile("../jpg/testdata/video-001.q50.420.jpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	onItsSide := "\xFF\xE1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00"
+	photo, err := jpg.Parse(slices.Concat(b[:2], []byte(onItsSide), b[2:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := audit.Record{Logo: photo, Signers: []audit.Signer{{Name: "Ada", Image: photo}}}
+	_, marks := layout(t, r, audit.Options{})
+	images := 0
+	for _, m := range marks {
+		if m.Image == nil {
+			continue
+		}
+		images++
+		if w, h := m.Rect[2]-m.Rect[0], m.Rect[3]-m.Rect[1]; math.Abs(w/h-103.0/150) > 1e-9 {
+			t.Errorf("a place of %v by %v", w, h)
+		}
+	}
+	out, err := audit.Create(r, audit.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(out, photo.Data()); images != 2 || n != 1 {
+		t.Errorf("%d images, the file's data %d times", images, n)
 	}
 }

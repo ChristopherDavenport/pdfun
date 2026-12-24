@@ -98,8 +98,9 @@
 // of the text; a caller bounds what strangers send, since a million
 // characters are hundreds of pages.
 //
-// An image is scaled to its place; one so narrow or so flat that a side of it
-// would be under a point is refused.
+// An image is scaled to its place; a JPEG file, read with package jpg, is
+// embedded as it is. One so narrow or so flat that a side of it would be under
+// a point is refused.
 //
 // Tagged PDF structure and PDF/A conformance are not made.
 package audit
