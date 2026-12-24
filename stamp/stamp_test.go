@@ -420,3 +420,71 @@ func TestShared(t *testing.T) {
 		t.Errorf("%d font files, want 1", n)
 	}
 }
+
+// TestAddPagesCounts checks that pages are added only to a page tree whose
+// counts readers can find them by.
+func TestAddPagesCounts(t *testing.T) {
+	const catalog, page = "<</Type /Catalog /Pages 2 0 R>>", "<</Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]>>"
+	const inner = "<</Type /Page /Parent 3 0 R /MediaBox [0 0 200 200]>>"
+	flat := func(count string) []byte {
+		return pdftest.Build("1.7", "", catalog, "<</Type /Pages /Kids [3 0 R 4 0 R]"+count+">>", page, page)
+	}
+	// The root holds a node of two pages and a page.
+	nested := func(root, node string) []byte {
+		return pdftest.Build("1.7", "", catalog, "<</Type /Pages /Kids [3 0 R 4 0 R]"+root+">>",
+			"<</Type /Pages /Parent 2 0 R /Kids [5 0 R 6 0 R]"+node+">>", page, inner, inner)
+	}
+	add := stamp.Options{AddPages: [][2]float64{{300, 200}}}
+	mark := []stamp.Mark{{Page: 1, Rect: [4]float64{5, 5, 25, 25}, Shape: stamp.Dot}}
+
+	for _, tt := range []struct {
+		name  string
+		in    []byte
+		pages int // the pages the document has
+		says  string
+	}{
+		{"root counts too few", flat(" /Count 1"), 2, "/Count 1 and 2 pages"},
+		{"root counts too many", flat(" /Count 3"), 2, "/Count 3 and 2 pages"},
+		{"root without /Count", flat(""), 2, "no /Count and 2 pages"},
+		{"root's /Count is no integer", flat(" /Count 2.0"), 2, "no /Count"},
+		{"inner node counts too few", nested(" /Count 3", " /Count 1"), 3, "object 3 has /Count 1 and 2 pages"},
+		{"inner node counts too many", nested(" /Count 3", " /Count 5"), 3, "object 3 has /Count 5 and 2 pages"},
+		{"inner node without /Count", nested(" /Count 3", ""), 3, "object 3 has no /Count"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := stamp.ApplyBytes(tt.in, nil, add)
+			if !errors.Is(err, stamp.ErrPageCount) || !strings.Contains(err.Error(), tt.says) {
+				t.Errorf("err = %v, want ErrPageCount saying %q", err, tt.says)
+			}
+			// Without pages to add, such a document is marked as before,
+			// unless it seems to have none.
+			if _, err := stamp.ApplyBytes(tt.in, mark, stamp.Options{}); err != nil && tt.name != "root without /Count" && tt.name != "root's /Count is no integer" {
+				t.Errorf("a mark alone: %v", err)
+			}
+		})
+	}
+
+	t.Run("honest nested tree", func(t *testing.T) {
+		out, err := stamp.ApplyBytes(nested(" /Count 3", " /Count 2"), []stamp.Mark{{Page: 4, Rect: [4]float64{5, 5, 25, 25}, Shape: stamp.Dot}}, add)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := open(t, out)
+		if r.NumPage() != 4 || r.Page(4).V.Key("Resources").Key("XObject").Key("Pdfun").IsNull() {
+			t.Errorf("/Count %d, last page %s", r.NumPage(), r.Page(4).V.String())
+		}
+	})
+
+	for name, objs := range map[string][]string{
+		"kids hold the root":  {catalog, "<</Type /Pages /Kids [3 0 R] /Count 1>>", "<</Type /Pages /Parent 2 0 R /Kids [4 0 R 2 0 R] /Count 1>>", inner},
+		"a node holds itself": {catalog, "<</Type /Pages /Kids [3 0 R 2 0 R] /Count 1>>", page},
+		"a page held twice":   {catalog, "<</Type /Pages /Kids [3 0 R 3 0 R] /Count 2>>", page},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := stamp.ApplyBytes(pdftest.Build("1.7", "", objs...), nil, add)
+			if err == nil || errors.Is(err, stamp.ErrPageCount) || !strings.HasPrefix(err.Error(), "page tree: ") {
+				t.Errorf("err = %v, want the loop refused", err)
+			}
+		})
+	}
+}

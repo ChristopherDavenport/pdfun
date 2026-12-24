@@ -36,11 +36,9 @@ type FlattenOptions struct {
 	KeepSignatureFields bool
 }
 
-// Bounds of the walks of the page tree and of the field tree, which guard
-// against loops: inspect's and sigfield's.
+// Bounds of the annotations looked at and of the walk of the field tree,
+// which guards against loops: sigfield's.
 const (
-	maxPageDepth  = 64
-	maxPageNodes  = 1 << 20
 	maxAnnots     = 1 << 20
 	maxFields     = 1 << 16
 	maxFieldDepth = 32
@@ -91,8 +89,12 @@ func Flatten(w io.Writer, src io.ReaderAt, size int64, opts FlattenOptions) erro
 	// The copies of pages may grow the file by this much: a page tree that
 	// hands large resources down to many small pages would otherwise have
 	// them written once for each page.
-	f := &flattener{u: u, keepSig: opts.KeepSignatureFields, seen: map[pdf.Ptr]bool{}, room: 32<<20 + 16*min(size, 1<<40)}
-	if err := f.walk(root.Key("Pages"), root.GetPtr(), 0); err != nil {
+	f := &flattener{u: u, keepSig: opts.KeepSignatureFields, room: 32<<20 + 16*min(size, 1<<40)}
+	tree := &pageTree{page: func(page pdf.Value, own bool) error {
+		f.count++
+		return f.find(page, own)
+	}}
+	if _, err := tree.walk(root.Key("Pages"), root.GetPtr(), 0); err != nil {
 		return err
 	}
 
@@ -164,12 +166,10 @@ type flattener struct {
 	u       *incr.Update
 	keepSig bool
 
-	seen   map[pdf.Ptr]bool // the indirect page tree nodes reached so far
-	nodes  int              // page tree nodes visited
-	annots int              // annotations looked at
-	count  int              // pages found
-	pages  []flatPage       // the pages with widgets to flatten, in order
-	room   int64            // bytes the pages' copies and drawing may still take
+	annots int        // annotations looked at
+	count  int        // pages found
+	pages  []flatPage // the pages with widgets to flatten, in order
+	room   int64      // bytes the pages' copies and drawing may still take
 }
 
 // flatPage is a page with widgets to flatten.
@@ -177,46 +177,6 @@ type flatPage struct {
 	v      pdf.Value
 	number int    // counted from 1
 	drop   []bool // for each entry of /Annots: it is a widget to flatten
-}
-
-// walk finds the pages under node, a page tree node that container holds,
-// that have widgets to flatten. It does not go by /Count, which a file may
-// have wrong. A node reached twice is an error: a loop, or a subtree
-// shared by two parents, whose pages would be flattened twice.
-func (f *flattener) walk(node pdf.Value, container pdf.Ptr, depth int) error {
-	if node.Kind() != pdf.Dict {
-		return nil
-	}
-	// A loop the pointers do not show (a reference to the node holding it
-	// looks like a direct kid) is stopped by the number of nodes.
-	if f.nodes++; f.nodes > maxPageNodes {
-		return errors.New("the page tree has too many nodes, or loops")
-	}
-	p := node.GetPtr()
-	own := p.GetID() != 0 && p != container
-	if own {
-		if f.seen[p] {
-			return fmt.Errorf("object %d is reached twice: the page tree loops or shares a node", p.GetID())
-		}
-		f.seen[p] = true
-	}
-	kids := node.Key("Kids")
-	if node.Key("Type").Name() != "Pages" && kids.IsNull() {
-		f.count++
-		return f.find(node, own)
-	}
-	if kids.Kind() != pdf.Array {
-		return nil
-	}
-	if depth >= maxPageDepth {
-		return fmt.Errorf("page tree nested deeper than %d", maxPageDepth)
-	}
-	for i := range kids.Len() {
-		if err := f.walk(kids.Index(i), kids.GetPtr(), depth+1); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // find notes the page if it has widgets to flatten. It returns ErrSigned

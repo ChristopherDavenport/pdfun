@@ -58,6 +58,11 @@ var (
 	ErrScript = draw.ErrScript
 	// ErrEncrypted is returned for encrypted files.
 	ErrEncrypted = incr.ErrEncrypted
+	// ErrPageCount is returned when pages are to be added to a document
+	// whose page tree miscounts its pages: a node's /Count is missing, or
+	// is not the number of pages under it. Readers find pages by these
+	// counts, so the added pages might never be shown.
+	ErrPageCount = errors.New("the page tree miscounts its pages, so added pages might not be found")
 )
 
 // Align is where the lines of a text lie in its rectangle.
@@ -131,7 +136,8 @@ type Options struct {
 	// to its page's content: the way to mark a signed document.
 	Annotations bool
 	// AddPages adds blank pages after the document's last, each of the
-	// given width and height in points. A signed document takes none.
+	// given width and height in points. A signed document takes none, nor
+	// does one whose page tree miscounts its pages (ErrPageCount).
 	AddPages [][2]float64
 }
 
@@ -156,6 +162,11 @@ func Apply(w io.Writer, src io.ReaderAt, size int64, marks []Mark, opts Options)
 		return ErrSigned
 	case opts.Annotations && (p == 1 || p == 2):
 		return ErrNotPermitted
+	}
+	if len(opts.AddPages) > 0 {
+		if err := checkPageCounts(root); err != nil {
+			return fmt.Errorf("page tree: %w", err)
+		}
 	}
 	have := r.NumPage()
 	if have <= 0 {
