@@ -164,9 +164,11 @@ type segment struct {
 	level    gtbidi.Level
 	script   language.Script
 	font     *font.Font // nil for Helvetica
-	// direct says that the segment is set one glyph a character, in order;
-	// else its font shapes it, or, for Helvetica, which cannot, its
-	// graphemes are put in the order they are shown in.
+	// direct says that the segment is set one glyph a character, in order, as
+	// a plain line is: it runs left to right, its characters are simple and
+	// its script is not a complex one, whose font may set even digits and
+	// punctuation otherwise. Else its font shapes it, or, for Helvetica,
+	// which cannot, its graphemes are put in the order they are shown in.
 	direct bool
 }
 
@@ -189,7 +191,7 @@ func (c *Context) itemize(t *Text, rs []rune, dir Direction) (segments []segment
 		starts[g.from] = true
 		// A grapheme is never divided, so it takes its first character's level.
 		s := segment{from: g.from, to: g.to, level: levels[g.from], script: g.script, font: g.font}
-		s.direct = !s.rtl()
+		s.direct = !s.rtl() && !complexScript(s.script)
 		for _, r := range rs[g.from:g.to] {
 			s.direct = s.direct && simple(r)
 		}

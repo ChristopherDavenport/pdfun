@@ -16,6 +16,7 @@ import (
 
 	"github.com/christopherdavenport/pdfun/font"
 	"github.com/christopherdavenport/pdfun/internal/testfonts"
+	"github.com/go-text/typesetting/language"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/text/unicode/norm"
 )
@@ -932,6 +933,52 @@ func TestMarkedWordEnds(t *testing.T) {
 	}
 	if marked < 5 {
 		t.Errorf("only %d marked words", marked)
+	}
+}
+
+// TestComplexScriptRunsAreShaped: digits and punctuation in a run of a
+// complex script are shaped as the script's, though they run left to right;
+// in a Latin run they are set as a plain line sets them.
+func TestComplexScriptRunsAreShaped(t *testing.T) {
+	a := parseAll(t)
+	// Noto Naskh Arabic has another glyph for the riyal sign in Arabic text.
+	rs := []rune("1\u20c12")
+	glyphs, err := a.arabic.Shape(rs, 0, len(rs), "Arab", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nominal, ok := a.arabic.Glyph('\u20c1')
+	if !ok || glyphs[1].GID == nominal {
+		t.Fatalf("the font shapes the sign as it sets it: %d", nominal)
+	}
+	tx := Text{Font: a.arabic}
+	// Before any Arabic letter the digits are European, and the sign between
+	// them runs left to right with them.
+	l := compose(t, tx, "1\u20c12 \u0641\u064a")
+	if !slices.ContainsFunc(l.clusters, func(c cluster) bool { return c.glyphs[0].code == glyphs[1].GID }) {
+		t.Errorf("the sign is not shaped as Arabic text")
+	}
+	c := measurer()
+	for _, tt := range []struct {
+		tx Text
+		s  string
+	}{
+		{tx, "\u0641\u064a 192.168"},
+		{tx, "192.168 \u0641\u064a"},
+		{Text{Font: a.thai, Fallback: []*font.Font{a.latin}}, "\u0e17\u0e35\u0e48 12 ab"},
+		{Text{Font: a.arabic, Fallback: []*font.Font{nil}}, "IP 192.168 \u0641\u064a"},
+	} {
+		rs := []rune(tt.s)
+		segments, _, err := c.itemize(&tt.tx, rs, resolve(Auto, tt.s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sg := range segments {
+			latin := sg.script == language.Latin || sg.script == language.Common
+			if sg.direct != (latin && !sg.rtl()) {
+				t.Errorf("%q: %q, script %s, direct %v", tt.s, string(rs[sg.from:sg.to]), sg.script, sg.direct)
+			}
+		}
 	}
 }
 
