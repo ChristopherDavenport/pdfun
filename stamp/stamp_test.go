@@ -445,11 +445,11 @@ func TestAddPagesCounts(t *testing.T) {
 	}{
 		{"root counts too few", flat(" /Count 1"), 2, "/Count 1 and 2 pages"},
 		{"root counts too many", flat(" /Count 3"), 2, "/Count 3 and 2 pages"},
-		{"root without /Count", flat(""), 2, "no /Count and 2 pages"},
-		{"root's /Count is no integer", flat(" /Count 2.0"), 2, "no /Count"},
+		{"root without /Count", flat(""), 2, "no whole number as /Count and 2 pages"},
+		{"root's /Count is no integer", flat(" /Count 2.0"), 2, "no whole number as /Count"},
 		{"inner node counts too few", nested(" /Count 3", " /Count 1"), 3, "object 3 has /Count 1 and 2 pages"},
 		{"inner node counts too many", nested(" /Count 3", " /Count 5"), 3, "object 3 has /Count 5 and 2 pages"},
-		{"inner node without /Count", nested(" /Count 3", ""), 3, "object 3 has no /Count"},
+		{"inner node without /Count", nested(" /Count 3", ""), 3, "object 3 has no whole number as /Count"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := stamp.ApplyBytes(tt.in, nil, add)

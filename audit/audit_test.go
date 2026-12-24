@@ -668,6 +668,45 @@ func headingsKept(t *testing.T, marks []stamp.Mark) {
 	}
 }
 
+// TestHeadingsBeforeLongBlocks checks that a heading is on the page where
+// what follows it starts when that is longer than a page, and so divided.
+func TestHeadingsBeforeLongBlocks(t *testing.T) {
+	long := strings.Repeat("lorem ipsum ", 1200)
+	for _, section := range []struct {
+		heading string
+		want    []string // the first text under the heading, each a line's start
+		add     func(*audit.Record)
+	}{
+		{"Signers", []string{"Ada Lovelace"}, func(r *audit.Record) {
+			r.Signers = []audit.Signer{{Name: "Ada Lovelace", Details: []audit.Fact{{Label: "Reason", Value: long}}}}
+		}},
+		{"Events", []string{"Time", "Opened"}, func(r *audit.Record) {
+			r.Events = []audit.Event{{What: "Opened", Who: "Ada Lovelace", Details: []string{long}}}
+		}},
+		{"Notes", []string{"First"}, func(r *audit.Record) { r.Notes = []string{"First " + long} }},
+	} {
+		t.Run(section.heading, func(t *testing.T) {
+			for facts := range 80 {
+				r := audit.Record{Facts: slices.Repeat([]audit.Fact{{Label: "Fact", Value: "value"}}, facts)}
+				section.add(&r)
+				pages, marks := layout(t, r, audit.Options{})
+				headingsKept(t, marks)
+				for i, lines := range texts(pages, marks) {
+					at := slices.Index(lines, section.heading)
+					if at < 0 {
+						continue
+					}
+					for _, want := range section.want {
+						if !slices.ContainsFunc(lines[at+1:], func(l string) bool { return strings.HasPrefix(l, want) }) {
+							t.Fatalf("with %d facts: %q is not under the heading on page %d", facts, want, i+1)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 var eventName = regexp.MustCompile(`e[0-9]{4}`)
 
 func TestPaging(t *testing.T) {

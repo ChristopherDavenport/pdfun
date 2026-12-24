@@ -84,7 +84,7 @@ func checkPageCounts(root pdf.Value) error {
 		if count.Kind() == pdf.Integer && count.Int64() == int64(pages) {
 			return nil
 		}
-		has := "no /Count"
+		has := "no whole number as /Count"
 		if count.Kind() == pdf.Integer {
 			has = fmt.Sprintf("/Count %d", count.Int64())
 		}
