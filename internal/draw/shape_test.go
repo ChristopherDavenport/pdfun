@@ -809,6 +809,86 @@ func TestLongTextIsFitted(t *testing.T) {
 	}
 }
 
+// TestFontWithoutSpace: a font with no space has its places marked with
+// Helvetica's, and never glyph 0.
+func TestFontWithoutSpace(t *testing.T) {
+	a := parseAll(t)
+	bare := mustFont(t, testfonts.Without(testfonts.Hebrew(), ' '))
+	if _, ok := bare.Glyph(' '); ok {
+		t.Fatal("the font has a space")
+	}
+	const word = "שָׁלוֹם"
+	for name, tx := range map[string]Text{
+		"alone":         {Font: bare},
+		"as a fallback": {Font: a.latin, Fallback: []*font.Font{bare}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, u := document(t)
+			c := New(u)
+			s := word
+			if tx.Font == a.latin {
+				s = "Ada " + word
+			}
+			line := drawnLine(t, c, tx, s)
+			parts := extracted(t, line)
+			slices.Reverse(parts)
+			if got := norm.NFC.String(strings.Join(parts, "")); !strings.Contains(got, norm.NFC.String(word)) {
+				t.Errorf("stands for %+q", got)
+			}
+			spaces := 0
+			for _, unit := range line {
+				for _, g := range unit.glyphs {
+					if g.font != nil && g.code == 0 {
+						t.Errorf("glyph 0 is shown in %s", g.font.font.Name())
+					}
+					if unit.marked && g.font == nil && g.code == ' ' {
+						spaces++
+					}
+				}
+			}
+			if spaces == 0 {
+				t.Error("no place is marked with Helvetica's space")
+			}
+			if e := c.fonts[bare]; e == nil || len(e.used) == 0 {
+				t.Fatal("the font is not used")
+			} else if _, ok := e.used[0]; ok {
+				t.Error("glyph 0 is used")
+			}
+			l, err := c.set(&tx, s, resolve(Auto, s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx.Lines, tx.Size = []string{s}, 10
+			content, err := drawText(t, c, tx, textBox)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkPlaces(t, c, l, content)
+			if err := c.Finish(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	// Text with a space, which no font then has, is refused.
+	if _, err := Break(Text{Lines: []string{"א ב"}, Font: bare, Size: 10}, 100); err == nil {
+		t.Error("a space no font has: no error")
+	}
+}
+
+// TestGlyphZeroIsNeverWritten is the last check before a font is embedded.
+func TestGlyphZeroIsNeverWritten(t *testing.T) {
+	a := parseAll(t)
+	_, u := document(t)
+	c := New(u)
+	if _, err := setText(c, Text{Lines: []string{"Hi"}, Font: a.latin, Size: 10}, textBox); err != nil {
+		t.Fatal(err)
+	}
+	c.face(a.latin).used[0] = binding{}
+	if err := c.Finish(); err == nil || !strings.Contains(err.Error(), "glyph 0") {
+		t.Errorf("Finish: %v, want glyph 0 refused", err)
+	}
+}
+
 // FuzzText draws random text in all the fonts: nothing panics, every
 // character of a composed line is in one cluster, and the glyphs lie where the
 // width says.

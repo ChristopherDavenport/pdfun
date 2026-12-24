@@ -265,14 +265,14 @@ func byShaping(out []cluster, rs []rune, sg segment) ([]cluster, error) {
 			heads[i] = len(out)
 		}
 	}
-	space, _ := sg.font.Glyph(' ')
+	space, hasSpace := sg.font.Glyph(' ')
 	scale := 1000 / float64(sg.font.UnitsPerEm())
 	for _, g := range glyphs {
 		cl := &out[heads[g.Cluster-sg.from]-1]
 		cs := rs[cl.from:cl.to]
 		// The shaper shows the space, without an advance, for a character
 		// that shows nothing; that is left out.
-		if g.GID == space && g.Advance == 0 && slices.ContainsFunc(cs, ignorable) {
+		if hasSpace && g.GID == space && g.Advance == 0 && slices.ContainsFunc(cs, ignorable) {
 			continue
 		}
 		if g.GID == 0 {

@@ -538,6 +538,11 @@ func (c *Context) Finish() error {
 // characters, for those who copy or search the text.
 func (c *Context) embed(e *embedded) error {
 	f := e.font
+	// Glyph 0 stands for a character the font does not have: whatever chose
+	// it, a file that shows it is not written.
+	if _, shown := e.used[0]; shown {
+		return errors.New("glyph 0, which stands for a missing character, would be shown")
+	}
 	gids := slices.Sorted(maps.Keys(e.used))
 	file, err := f.Subset(gids)
 	if err != nil {

@@ -193,12 +193,16 @@ func (s *shower) baseFirst(cl cluster, origin float64, space drawn) {
 }
 
 // spaceOf returns the space of a font as a glyph that takes no room, and its
-// width.
+// width: Helvetica's for Helvetica and for a font without a space.
 func (s *shower) spaceOf(f *font.Font) (drawn, float64) {
-	if f == nil {
+	var gid uint16
+	ok := false
+	if f != nil {
+		gid, ok = f.Glyph(' ')
+	}
+	if !ok {
 		return drawn{code: ' '}, float64(helveticaWidth(' '))
 	}
-	gid, _ := f.Glyph(' ')
 	e := s.f.c.face(f)
 	if e.used[gid].text == "" {
 		e.used[gid] = binding{text: " "}
