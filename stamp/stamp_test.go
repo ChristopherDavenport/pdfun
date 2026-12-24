@@ -17,6 +17,7 @@ import (
 	"github.com/christopherdavenport/pdfun/inspect"
 	"github.com/christopherdavenport/pdfun/internal/pdftest"
 	"github.com/christopherdavenport/pdfun/internal/signtest"
+	"github.com/christopherdavenport/pdfun/internal/testfonts"
 	"github.com/christopherdavenport/pdfun/internal/xref"
 	"github.com/christopherdavenport/pdfun/ltv"
 	"github.com/christopherdavenport/pdfun/sign"
@@ -388,8 +389,16 @@ func TestRefuses(t *testing.T) {
 		t.Errorf("encrypted file: err = %v, want ErrEncrypted", err)
 	}
 	_, err := stamp.ApplyBytes(in, []stamp.Mark{{Page: 1, Rect: rect, Text: &stamp.Text{Lines: []string{"שלום"}}}}, stamp.Options{})
+	if err == nil || errors.Is(err, stamp.ErrScript) {
+		t.Errorf("Hebrew no font has: err = %v", err)
+	}
+	unshapable, err := font.Parse(testfonts.Unshapable())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = stamp.ApplyBytes(in, []stamp.Mark{{Page: 1, Rect: rect, Text: &stamp.Text{Lines: []string{"नमस्ते"}, Font: unshapable}}}, stamp.Options{})
 	if !errors.Is(err, stamp.ErrScript) {
-		t.Errorf("Hebrew: err = %v, want ErrScript", err)
+		t.Errorf("Devanagari without tables: err = %v, want ErrScript", err)
 	}
 }
 

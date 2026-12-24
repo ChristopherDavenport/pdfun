@@ -93,8 +93,8 @@ func (s style) text(lines ...string) draw.Text {
 	return draw.Text{Lines: lines, Font: s.font, Fallback: s.fallback, Size: s.size}
 }
 
-// height is the height of a line.
-func (s style) height() float64 { return draw.LineHeight(s.text()) }
+// height is the height of a line that holds the given text, or of a plain one.
+func (s style) height(lines ...string) float64 { return draw.LineHeight(s.text(lines...)) }
 
 // with returns the style in another colour.
 func (s style) with(c color.Color) style {
@@ -103,7 +103,7 @@ func (s style) with(c color.Color) style {
 }
 
 // wrap returns the lines of src, broken to width; where names src in errors.
-func (s style) wrap(where string, width float64, src string) ([]string, error) {
+func (s style) wrap(where string, width float64, src string) ([]draw.Line, error) {
 	lines, err := clean(src)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
@@ -188,6 +188,7 @@ type cell struct {
 	x, width float64
 	style    *style
 	text     string
+	dir      stamp.Direction // of the paragraph the line was broken off
 	align    stamp.Align
 }
 
@@ -195,7 +196,7 @@ func (c cell) height() float64 {
 	if c.style == nil {
 		return 0
 	}
-	return c.style.height()
+	return c.style.height(c.text)
 }
 
 // put sets the cell's line with its top at top. The mark's rectangle is the
@@ -210,17 +211,28 @@ func (c cell) put(s *sheet, top float64) {
 	t := c.style
 	s.add(stamp.Mark{
 		Rect: [4]float64{c.x - in, top - h, c.x + c.width + in, top},
-		Text: &stamp.Text{Lines: []string{c.text}, Font: t.font, Fallback: t.fallback, Size: t.size, Color: t.color, Align: c.align},
+		Text: &stamp.Text{Lines: []string{c.text}, Font: t.font, Fallback: t.fallback, Size: t.size, Color: t.color, Align: c.align, Direction: c.dir},
 	})
 }
 
 // column makes cells of lines, one below the other.
-func column(x, width float64, s style, lines []string) []cell {
+func column(x, width float64, s style, lines []draw.Line) []cell {
 	out := make([]cell, len(lines))
 	for i, l := range lines {
-		out[i] = cell{x: x, width: width, style: &s, text: l}
+		out[i] = cell{x: x, width: width, style: &s, text: l.Text, dir: direction(l.Direction)}
 	}
 	return out
+}
+
+// direction returns the direction of a broken line as stamp names it.
+func direction(d draw.Direction) stamp.Direction {
+	switch d {
+	case draw.LeftToRight:
+		return stamp.LeftToRight
+	case draw.RightToLeft:
+		return stamp.RightToLeft
+	}
+	return stamp.Auto
 }
 
 // row is a piece of a block that is never divided: its height, and what puts
@@ -717,7 +729,7 @@ func (l *layout) card(where string, s Signer) (*block, error) {
 		return nil, err
 	}
 	if name == nil {
-		name = []string{""}
+		name = []draw.Line{{}}
 	}
 	rows := rowsOf(column(x, width, l.name, name))
 	first := rows[0]
@@ -820,7 +832,7 @@ func (l *layout) events(r Record) error {
 	var blocks []*block
 	for i, e := range r.Events {
 		where := fmt.Sprintf("event %d", i+1)
-		var when []string
+		var when []draw.Line
 		if !e.Time.IsZero() {
 			var err error
 			if when, err = l.body.wrap(where+", time", timeW, e.Time.In(l.opts.Location).Format(l.opts.TimeFormat)); err != nil {

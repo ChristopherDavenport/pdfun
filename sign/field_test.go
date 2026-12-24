@@ -16,6 +16,7 @@ import (
 
 	"github.com/christopherdavenport/pdfun/font"
 	"github.com/christopherdavenport/pdfun/internal/pdftest"
+	"github.com/christopherdavenport/pdfun/internal/testfonts"
 	"github.com/christopherdavenport/pdfun/internal/xref"
 	"github.com/christopherdavenport/pdfun/sign"
 	"github.com/christopherdavenport/pdfun/verify"
@@ -366,8 +367,16 @@ func TestAppearanceFont(t *testing.T) {
 
 	// Text that would be shown wrongly, or not at all, is refused.
 	_, err = fieldOpts{appearance: &sign.Appearance{Rect: [4]float64{40, 40, 240, 100}, Text: []string{"שלום"}, Font: plain}}.sign(t, p, in)
+	if err == nil || errors.Is(err, sign.ErrScript) {
+		t.Errorf("Hebrew no font has: err = %v", err)
+	}
+	unshapable, err := font.Parse(testfonts.Unshapable())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fieldOpts{appearance: &sign.Appearance{Rect: [4]float64{40, 40, 240, 100}, Text: []string{"नमस्ते"}, Font: unshapable}}.sign(t, p, in)
 	if !errors.Is(err, sign.ErrScript) {
-		t.Errorf("Hebrew: err = %v, want ErrScript", err)
+		t.Errorf("Devanagari without tables: err = %v, want ErrScript", err)
 	}
 	_, err = fieldOpts{appearance: &sign.Appearance{Rect: [4]float64{40, 40, 240, 100}, Text: []string{"署名"}, Font: plain}}.sign(t, p, in)
 	if err == nil {

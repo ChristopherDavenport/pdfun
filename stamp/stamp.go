@@ -19,9 +19,11 @@
 // converts from the top-left coordinates of a browser. Marks are drawn
 // upright as the page is shown.
 //
-// Text is set one glyph for each character, left to right, without
-// kerning or ligatures; scripts that need more are refused with ErrScript.
-// Tagged PDF structure and PDF/A conformance are not kept up.
+// Latin, Greek, Cyrillic and Chinese, Japanese and Korean text is set one
+// glyph for each character, left to right, without kerning or ligatures.
+// Right-to-left text and scripts whose letters join or move are ordered and
+// shaped as their fonts say. Tagged PDF structure and PDF/A conformance are
+// not kept up.
 package stamp
 
 import (
@@ -52,9 +54,9 @@ var (
 	// ErrNotPermitted is returned when annotations are to be added to a
 	// document whose certification signature does not permit them.
 	ErrNotPermitted = errors.New("the document's certification signature does not permit annotations")
-	// ErrScript is returned for text in a script that is written right to
-	// left or needs shaping, such as Arabic, Hebrew and the scripts of
-	// India.
+	// ErrScript is returned for text whose characters a font given has, but
+	// for which no font given has the layout tables to set the script, as
+	// Arabic and the scripts of India need them.
 	ErrScript = draw.ErrScript
 	// ErrEncrypted is returned for encrypted files.
 	ErrEncrypted = incr.ErrEncrypted
@@ -72,6 +74,19 @@ const (
 	Left Align = iota
 	Center
 	Right
+)
+
+// Direction is which way the lines of a text run: where a line with text of
+// both directions starts, and on which side of right-to-left text its
+// punctuation goes.
+type Direction int
+
+const (
+	// Auto takes each line's direction from its first strong character,
+	// left to right when it has none.
+	Auto Direction = iota
+	LeftToRight
+	RightToLeft
 )
 
 // Shape is a mark drawn with lines.
@@ -104,6 +119,9 @@ type Text struct {
 	Align Align
 	// Wrap breaks lines wider than the rectangle between words.
 	Wrap bool
+	// Direction is that of the lines. Align is apart from it: Left is left
+	// in a right-to-left line too.
+	Direction Direction
 }
 
 // Mark is one thing drawn on a page. Of what it has it draws, in this
@@ -256,7 +274,7 @@ func (m *Mark) draw(f *draw.Form, box [4]float64) error {
 	if t := m.Text; t != nil {
 		err := f.Text(draw.Text{
 			Lines: t.Lines, Font: t.Font, Fallback: t.Fallback, Size: t.Size, MaxSize: t.MaxSize,
-			Color: t.Color, Align: draw.Align(t.Align), Wrap: t.Wrap,
+			Color: t.Color, Align: draw.Align(t.Align), Wrap: t.Wrap, Direction: draw.Direction(t.Direction),
 		}, box)
 		if err != nil {
 			return err

@@ -1,0 +1,4 @@
+go test fuzz v1
+string("a\u2062b\u2069 َ\u200d")
+byte('\x05')
+uint16(69)

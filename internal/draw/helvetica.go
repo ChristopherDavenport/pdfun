@@ -24,6 +24,18 @@ func winAnsi(r rune) (byte, bool) {
 	return c, ok
 }
 
+// winAnsiRune returns the character of the Windows-1252 code c.
+func winAnsiRune(c byte) rune {
+	if c >= 0x80 && c <= 0x9f {
+		for r, code := range cp1252 {
+			if code == c {
+				return r
+			}
+		}
+	}
+	return rune(c)
+}
+
 // helvetica are the widths of Helvetica's glyphs for 0x20 to 0x7E, in
 // thousandths of the font size (Adobe's Helvetica.afm).
 var helvetica = [...]int{

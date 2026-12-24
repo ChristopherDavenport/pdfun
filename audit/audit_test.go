@@ -27,6 +27,7 @@ import (
 	"github.com/christopherdavenport/pdfun/internal/draw"
 	"github.com/christopherdavenport/pdfun/internal/pdftest"
 	"github.com/christopherdavenport/pdfun/internal/signtest"
+	"github.com/christopherdavenport/pdfun/internal/testfonts"
 	"github.com/christopherdavenport/pdfun/internal/xref"
 	"github.com/christopherdavenport/pdfun/ltv"
 	"github.com/christopherdavenport/pdfun/stamp"
@@ -908,25 +909,25 @@ func TestErrors(t *testing.T) {
 		place  string
 		script bool
 	}{
-		{"title", audit.Record{Title: arabic}, audit.Options{}, "title: ", true},
+		{"title", audit.Record{Title: arabic}, audit.Options{}, "title: ", false},
 		{"subtitle", audit.Record{Subtitle: cjk}, audit.Options{}, "subtitle: ", false},
 		{"fact label", audit.Record{Facts: []audit.Fact{{Label: cjk}}}, audit.Options{}, "fact 1, label: ", false},
-		{"fact value", audit.Record{Facts: []audit.Fact{{}, {Value: arabic}}}, audit.Options{}, "fact 2, value: ", true},
-		{"signer name", signer(audit.Signer{Name: arabic}), audit.Options{}, "signer 2, name: ", true},
+		{"fact value", audit.Record{Facts: []audit.Fact{{}, {Value: arabic}}}, audit.Options{}, "fact 2, value: ", false},
+		{"signer name", signer(audit.Signer{Name: arabic}), audit.Options{}, "signer 2, name: ", false},
 		{"signer role", signer(audit.Signer{Role: cjk}), audit.Options{Font: plain}, "signer 2, role: ", false},
-		{"signer contact", signer(audit.Signer{Contact: arabic}), audit.Options{}, "signer 2, contact: ", true},
+		{"signer contact", signer(audit.Signer{Contact: arabic}), audit.Options{}, "signer 2, contact: ", false},
 		{"signer status", signer(audit.Signer{Status: cjk}), audit.Options{}, "signer 2, status: ", false},
 		{"signer detail", signer(audit.Signer{Details: []audit.Fact{{Label: "a", Value: cjk}}}), audit.Options{}, "signer 2, detail 1, value: ", false},
 		{"signer image", signer(audit.Signer{Image: image.NewGray(image.Rectangle{})}), audit.Options{}, "signer 2, image: ", false},
 		{"outcome", signer(audit.Signer{Outcome: 3}), audit.Options{}, "signer 2: outcome", false},
 		{"logo", audit.Record{Logo: image.NewGray(image.Rectangle{})}, audit.Options{}, "logo: ", false},
 		{"event what", audit.Record{Events: []audit.Event{{What: cjk}}}, audit.Options{}, "event 1, what: ", false},
-		{"event who", audit.Record{Events: []audit.Event{{Who: arabic}}}, audit.Options{}, "event 1, who: ", true},
-		{"event details", audit.Record{Events: many}, audit.Options{}, "event 14, details: ", true},
+		{"event who", audit.Record{Events: []audit.Event{{Who: arabic}}}, audit.Options{}, "event 1, who: ", false},
+		{"event details", audit.Record{Events: many}, audit.Options{}, "event 14, details: ", false},
 		{"event time", audit.Record{Events: []audit.Event{{Time: start}}}, audit.Options{TimeFormat: cjk}, "event 1, time: ", false},
 		{"note", audit.Record{Notes: []string{"a", cjk}}, audit.Options{}, "note 2: ", false},
 		{"footer", audit.Record{Title: "t"}, audit.Options{Footer: strings.Repeat("long ", 200) + cjk}, "footer: ", false},
-		{"label", audit.Record{Notes: []string{"a"}}, audit.Options{Labels: audit.Labels{Notes: arabic}}, "label Notes: ", true},
+		{"label", audit.Record{Notes: []string{"a"}}, audit.Options{Labels: audit.Labels{Notes: arabic}}, "label Notes: ", false},
 		{"page label", audit.Record{Title: "t"}, audit.Options{Labels: audit.Labels{Page: func(int, int) string { return cjk }}}, "page label: ", false},
 		{"format character in the title", audit.Record{Title: "a\u2061b"}, audit.Options{}, "title: text holds the format character U+2061", false},
 		{"format character alone", audit.Record{Title: "\u180e"}, audit.Options{}, "title: text holds the format character U+180E", false},
@@ -945,6 +946,7 @@ func TestErrors(t *testing.T) {
 		{"page too narrow", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{299, 800}}, "page size", false},
 		{"page too low", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{600, 399}}, "page size", false},
 		{"page too large", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{600, 14401}}, "page size", false},
+		{"a script the font cannot set", audit.Record{Title: "नमस्ते"}, audit.Options{Font: parse(t, testfonts.Unshapable())}, "title: ", true},
 		{"page not a size", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{math.NaN(), 800}}, "page size", false},
 	}
 	for _, tt := range tests {
@@ -1219,5 +1221,27 @@ func TestEvidence(t *testing.T) {
 				t.Errorf("evidence %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestBrokenLinesKeepTheirDirection: the lines broken off a right-to-left
+// paragraph are set right to left, though they may start with Latin letters.
+func TestBrokenLinesKeepTheirDirection(t *testing.T) {
+	note := "\u05e9\u05dc\u05d5\u05dd " + strings.Repeat("Ada ", 80)
+	_, marks, err := audit.Layout(audit.Record{Notes: []string{note}}, audit.Options{Font: parse(t, goregular.TTF), Fallback: []*font.Font{parse(t, testfonts.Hebrew())}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := 0
+	for _, m := range marks {
+		if m.Text != nil && strings.Contains(m.Text.Lines[0], "Ada") {
+			lines++
+			if m.Text.Direction != stamp.RightToLeft {
+				t.Errorf("%q is set in direction %d", m.Text.Lines[0], m.Text.Direction)
+			}
+		}
+	}
+	if lines < 2 {
+		t.Fatalf("the note is on %d lines, want it broken", lines)
 	}
 }

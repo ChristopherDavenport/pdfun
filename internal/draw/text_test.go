@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/christopherdavenport/pdfun/font"
+	"github.com/christopherdavenport/pdfun/internal/testfonts"
 	"github.com/digitorus/pdf"
 	"golang.org/x/image/font/gofont/goregular"
 )
@@ -484,25 +485,33 @@ func TestHelveticaWidths(t *testing.T) {
 }
 
 func TestScriptRefused(t *testing.T) {
+	// A font that has a script's characters and not the tables to set them,
+	// against fonts that do not have the characters at all.
 	gr := mustFont(t, goregular.TTF)
+	bare := mustFont(t, testfonts.Unshapable())
 	tests := []struct {
-		name string
-		text string
-		font *font.Font
-		wrap bool
+		name   string
+		text   string
+		font   *font.Font
+		wrap   bool
+		script bool
 	}{
-		{"Arabic in Helvetica", "مرحبا", nil, false},
-		{"Arabic in a font", "مرحبا", gr, false},
-		{"Hebrew", "שלום", nil, false},
-		{"Devanagari", "नमस्ते", gr, false},
-		{"Arabic beside Latin, wrapped", "Hi مرحبا there", gr, true},
+		{"Devanagari without tables", "नमस्ते", bare, false, true},
+		{"beside Latin, wrapped", "Hi नमस्ते there", bare, true, true},
+		{"Arabic in Helvetica", "مرحبا", nil, false, false},
+		{"Arabic in a font", "مرحبا", gr, false, false},
+		{"Hebrew", "שלום", nil, false, false},
+		{"Devanagari", "नमस्ते", gr, false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, u := document(t)
-			_, err := setText(New(u), Text{Lines: []string{tt.text}, Font: tt.font, Size: 10, Wrap: tt.wrap}, textBox)
-			if !errors.Is(err, ErrScript) {
-				t.Errorf("error = %v, want ErrScript", err)
+			_, err := setText(New(u), Text{Lines: []string{tt.text}, Font: tt.font, Fallback: []*font.Font{gr}, Size: 10, Wrap: tt.wrap}, textBox)
+			if err == nil || errors.Is(err, ErrScript) != tt.script {
+				t.Fatalf("error = %v, ErrScript wanted: %v", err, tt.script)
+			}
+			if !tt.script && !strings.Contains(err.Error(), "no font of the text can show") {
+				t.Errorf("error = %v, want one about the glyph", err)
 			}
 		})
 	}
@@ -578,14 +587,14 @@ func TestBreakMatchesWrap(t *testing.T) {
 			if len(broken) <= len(tx.Lines) {
 				t.Fatalf("%d lines, want the long ones broken", len(broken))
 			}
-			if broken[slices.Index(broken, "")] != "" || !slices.Contains(broken, "") {
-				t.Errorf("the empty line is gone: %q", broken)
+			if !slices.Contains(broken, Line{"", LeftToRight}) {
+				t.Errorf("the empty line is gone: %v", broken)
 			}
 			wrapped := tx
 			wrapped.Wrap = true
 			_, _, want := renderText(t, wrapped, box)
 			drawn := tx
-			drawn.Lines = broken
+			drawn.Lines = texts(broken)
 			_, _, got := renderText(t, drawn, box)
 			if got != want {
 				t.Errorf("content of the broken lines = %q, wrapped = %q", got, want)
@@ -606,7 +615,8 @@ func TestBreakErrors(t *testing.T) {
 		{"an infinite size", Text{Lines: []string{"a"}, Size: math.Inf(1)}, 100, false},
 		{"no width", Text{Lines: []string{"a"}, Size: 10}, 0, false},
 		{"a width that is no number", Text{Lines: []string{"a"}, Size: 10}, math.NaN(), false},
-		{"Arabic", Text{Lines: []string{"مرحبا"}, Size: 10}, 100, true},
+		{"Devanagari without tables", Text{Lines: []string{"नम"}, Font: mustFont(t, testfonts.Unshapable()), Size: 10}, 100, true},
+		{"Arabic no font has", Text{Lines: []string{"مرحبا"}, Size: 10}, 100, false},
 		{"no glyph in Helvetica", Text{Lines: []string{"α"}, Size: 10}, 100, false},
 		{"no glyph in the fonts", Text{Lines: []string{"中"}, Font: gr, Size: 10}, 100, false},
 		{"a control character", Text{Lines: []string{"a\x01"}, Size: 10}, 100, false},
@@ -809,7 +819,7 @@ func TestBreakIsLinear(t *testing.T) {
 			}
 			letters := 0
 			for _, l := range lines {
-				letters += len(l) - strings.Count(l, " ")
+				letters += len(l.Text) - strings.Count(l.Text, " ")
 			}
 			if want := len(tt.s) - strings.Count(tt.s, " "); letters != want || len(lines) < 2 {
 				t.Errorf("%d letters on %d lines, want %d", letters, len(lines), want)
@@ -848,7 +858,16 @@ func TestWidth(t *testing.T) {
 			t.Errorf("Width(size %v, %q): no error", tt.text.Size, tt.s)
 		}
 	}
-	if _, err := Width(Text{Size: 10}, "שלום"); !errors.Is(err, ErrScript) {
-		t.Errorf("Hebrew: %v, want ErrScript", err)
+	if _, err := Width(Text{Size: 10}, "שלום"); err == nil || errors.Is(err, ErrScript) {
+		t.Errorf("Hebrew no font has: %v", err)
 	}
+}
+
+// texts returns the text of each line.
+func texts(lines []Line) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = l.Text
+	}
+	return out
 }

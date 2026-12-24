@@ -25,6 +25,8 @@ import (
 	"github.com/christopherdavenport/pdfun/font"
 	"github.com/christopherdavenport/pdfun/internal/incr"
 	"github.com/digitorus/pdf"
+	"github.com/go-text/typesetting/bidi"
+	"github.com/go-text/typesetting/segmenter"
 )
 
 // Context is the drawing of one update.
@@ -34,6 +36,11 @@ type Context struct {
 	fonts  map[*font.Font]*embedded
 	order  []*embedded // fonts, in the order of their first use
 	std    pdf.Ptr     // Helvetica, once it is used
+
+	// Kept for composed lines: what cuts them up, and what fonts can shape.
+	para   bidi.Paragraph
+	seg    segmenter.Segmenter
+	shapes map[shapingKey]bool
 }
 
 // placed is an image written to the update.

@@ -11,9 +11,9 @@ import (
 	"github.com/digitorus/pdf"
 )
 
-// ErrScript is returned for appearance text in a script that is written
-// right to left or needs shaping, such as Arabic, Hebrew and the scripts
-// of India: glyphs are set one for each character, left to right.
+// ErrScript is returned for appearance text whose characters a font given
+// has, but for which no font given has the layout tables to set the script,
+// as Arabic and the scripts of India need them.
 var ErrScript = draw.ErrScript
 
 // Appearance is how a visible signature looks: an image, lines of text, or

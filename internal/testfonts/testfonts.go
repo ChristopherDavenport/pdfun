@@ -3,7 +3,11 @@
 // tests only.
 package testfonts
 
-import _ "embed"
+import (
+	"bytes"
+	_ "embed"
+	"encoding/binary"
+)
 
 var (
 	//go:embed NotoSansHebrew-Regular.ttf
@@ -44,6 +48,18 @@ func Sinhala() []byte { return sinhala }
 
 // Khmer returns Noto Sans Khmer.
 func Khmer() []byte { return khmer }
+
+// Unshapable returns Noto Sans Devanagari with its GSUB table renamed: a
+// font that has the letters of a script and not the tables to set it.
+func Unshapable() []byte {
+	out := bytes.Clone(devanagari)
+	for i := range int(binary.BigEndian.Uint16(out[4:])) {
+		if tag := out[12+16*i:][:4]; string(tag) == "GSUB" {
+			copy(tag, "XSUB")
+		}
+	}
+	return out
+}
 
 // Myanmar returns Noto Sans Myanmar.
 func Myanmar() []byte { return myanmar }
