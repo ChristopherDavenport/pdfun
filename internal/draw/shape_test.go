@@ -1016,6 +1016,48 @@ func TestHugeGrapheme(t *testing.T) {
 	}
 }
 
+// TestLatinTurnedRightToLeft: brackets are mirrored, in Helvetica as in a
+// font, and a line with no right-to-left character is marked as a whole with
+// the text it was set from.
+func TestLatinTurnedRightToLeft(t *testing.T) {
+	a := parseAll(t)
+	for name, tx := range map[string]Text{
+		"Helvetica": {Direction: RightToLeft},
+		"a font":    {Direction: RightToLeft, Font: a.latin},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, u := document(t)
+			c := New(u)
+			const s = "(a) [b] {c}"
+			line := drawnLine(t, c, tx, s)
+			if len(line) != 1 || !line[0].marked || line[0].text != s {
+				t.Fatalf("units %+v, want the whole line marked %q", extracted(t, line), s)
+			}
+			var shown []rune
+			for _, g := range line[0].glyphs {
+				r := rune(g.code)
+				if g.font != nil {
+					for x := ' '; x <= '~'; x++ {
+						if gid, ok := g.font.font.Glyph(x); ok && gid == g.code {
+							r = x
+						}
+					}
+				}
+				shown = append(shown, r)
+			}
+			// What lies on the page, from the left.
+			if got := string(shown); got != "{c} [b] (a)" {
+				t.Errorf("the glyphs show %q", got)
+			}
+			// With a right-to-left letter in the line, each is marked by
+			// itself as before.
+			if line := drawnLine(t, c, Text{Font: a.latin, Fallback: []*font.Font{a.hebrew}}, "(\u05d0)"); len(line) != 3 {
+				t.Errorf("units %q", extracted(t, line))
+			}
+		})
+	}
+}
+
 // FuzzText draws random text in all the fonts: nothing panics, every
 // character of a composed line is in one cluster, and the glyphs lie where the
 // width says.

@@ -52,9 +52,18 @@ func (f *Form) show(l line, size float64) {
 		return
 	}
 	s := shower{f: f, size: size, rise: "0"}
+	clusters := l.clusters
+	// A line turned right to left that has no right-to-left character, as
+	// Latin in a forced direction, is read from the left by those who take it
+	// apart, who would get its words and brackets in the order they lie in.
+	// It is marked as a whole with the text it was set from.
+	if slices.ContainsFunc(clusters, func(c cluster) bool { return c.rtl }) && !HasRightToLeft(meant(l.chars)) {
+		s.leftToRight(l, clusters, 0, true)
+		clusters = nil
+	}
 	origin := 0.0 // where the next cluster starts
-	for i := 0; i < len(l.clusters); {
-		if cl := l.clusters[i]; cl.rtl {
+	for i := 0; i < len(clusters); {
+		if cl := clusters[i]; cl.rtl {
 			s.rightToLeft(l, cl, origin)
 			origin += cl.width()
 			i++
@@ -62,11 +71,11 @@ func (f *Form) show(l line, size float64) {
 		}
 		// A word of left-to-right clusters, or one space.
 		j := i + 1
-		for !l.space(l.clusters[i]) && j < len(l.clusters) && !l.clusters[j].rtl && !l.space(l.clusters[j]) {
+		for !l.space(clusters[i]) && j < len(clusters) && !clusters[j].rtl && !l.space(clusters[j]) {
 			j++
 		}
-		s.leftToRight(l, l.clusters[i:j], origin)
-		for _, cl := range l.clusters[i:j] {
+		s.leftToRight(l, clusters[i:j], origin, false)
+		for _, cl := range clusters[i:j] {
 			origin += cl.width()
 		}
 		i = j
@@ -104,9 +113,8 @@ func moved(cl cluster) bool {
 // what each of its glyphs stands for, and they lie one after another, that is
 // all; else the word as a whole is marked with its characters, since readers
 // who take text apart by the places of its glyphs would break it where
-// glyphs move.
-func (s *shower) leftToRight(l line, word []cluster, origin float64) {
-	marked := false
+// glyphs move. It is marked too when the caller says so.
+func (s *shower) leftToRight(l line, word []cluster, origin float64, marked bool) {
 	for _, cl := range word {
 		_, needs := s.actual(l, cl)
 		marked = marked || needs || moved(cl)
