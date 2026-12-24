@@ -78,11 +78,15 @@ type embedded struct {
 
 func (e *embedded) name() string { return "F" + strconv.Itoa(int(e.ref.GetID())) }
 
-// face returns the embedding of f, starting it at f's first use.
+// face returns the embedding of f, starting it at f's first use. A context
+// that only measures has no update and reserves no object.
 func (c *Context) face(f *font.Font) *embedded {
 	e := c.fonts[f]
 	if e == nil {
-		e = &embedded{font: f, ref: c.u.Reserve(), used: map[uint16]rune{}}
+		e = &embedded{font: f, used: map[uint16]rune{}}
+		if c.u != nil {
+			e.ref = c.u.Reserve()
+		}
 		c.fonts[f] = e
 		c.order = append(c.order, e)
 	}
@@ -107,13 +111,14 @@ type run struct {
 
 // line is a line of text; its width is in thousandths of the font size.
 type line struct {
+	text  string // what it was set from
 	runs  []run
 	width float64
 }
 
 // encode sets s in the text's fonts.
 func (c *Context) encode(t *Text, s string) (line, error) {
-	var l line
+	l := line{text: s}
 	add := func(e *embedded, width float64, codes ...byte) {
 		if n := len(l.runs); n == 0 || l.runs[n-1].face != e {
 			l.runs = append(l.runs, run{face: e})
@@ -222,6 +227,41 @@ func (c *Context) wrap(t *Text, limit float64) ([]line, error) {
 	return out, nil
 }
 
+// Break returns the lines of t.Lines broken at t.Size, which must be set,
+// to width points, as drawing with Wrap breaks them; an empty line stays one.
+// It draws nothing, and refuses what drawing would refuse.
+func Break(t Text, width float64) ([]string, error) {
+	if !(t.Size > 0) || math.IsInf(t.Size, 0) {
+		return nil, fmt.Errorf("font size %v is not a size to measure at", t.Size)
+	}
+	if !(width > 0) {
+		return nil, fmt.Errorf("width %v is not a width to break lines at", width)
+	}
+	c := &Context{fonts: map[*font.Font]*embedded{}}
+	lines, err := c.wrap(&t, width*1000/t.Size)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = l.text
+	}
+	return out, nil
+}
+
+// LineHeight returns the distance between the baselines of t at t.Size.
+func LineHeight(t Text) float64 { return t.lead() * t.Size }
+
+// Inset returns how far text keeps from the sides of a box of the given
+// width and height.
+func Inset(w, h float64) float64 { return min(2, w/10, h/10) }
+
+// lead is the distance between baselines, in font sizes.
+func (t *Text) lead() float64 {
+	ascent, descent := t.metrics()
+	return max(leading, ascent-descent)
+}
+
 // metrics returns the ascent and descent of the text's first font, in
 // font sizes.
 func (t *Text) metrics() (ascent, descent float64) {
@@ -238,13 +278,13 @@ func (f *Form) Text(t Text, box [4]float64) error {
 		return nil
 	}
 	w, h := box[2]-box[0], box[3]-box[1]
-	inset := min(2, w/10, h/10)
+	inset := Inset(w, h)
 	availW, availH := w-2*inset, h-2*inset
 	if !(availW > 0) || !(availH > 0) {
 		return errors.New("the box of the text has no area")
 	}
 	ascent, descent := t.metrics()
-	lead := max(leading, ascent-descent)
+	lead := t.lead()
 	fixed := t.Size > 0 && !math.IsInf(t.Size, 0)
 	limit := math.Inf(1)
 

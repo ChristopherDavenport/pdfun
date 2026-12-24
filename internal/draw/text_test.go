@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -544,5 +545,89 @@ func TestNoFontHasCharacter(t *testing.T) {
 	_, err := setText(New(u), Text{Lines: []string{"中"}, Font: gr, Fallback: []*font.Font{gr}, Size: 10}, textBox)
 	if err == nil || !strings.Contains(err.Error(), "no font of the text can show") {
 		t.Errorf("error = %v, want the character refused", err)
+	}
+}
+
+func TestBreakMatchesWrap(t *testing.T) {
+	gr := mustFont(t, goregular.TTF)
+	vibes := greatVibes(t)
+	lines := []string{"the quick brown fox jumps over the lazy dog", "", "Supercalifragilisticexpialidocious and more", "a  b"}
+	box := [4]float64{0, 0, 60, 400}
+	tests := []struct {
+		name  string
+		text  Text
+		extra string
+	}{
+		{"Helvetica", Text{}, "WWWWWWWWWWWWWWWWWWWW"},
+		{"goregular", Text{Font: gr}, "Ελληνικά Кириллица"},
+		{"with a fallback", Text{Font: vibes, Fallback: []*font.Font{gr}}, "Signed Ελληνικά by hand"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tx := tt.text
+			tx.Size = 10
+			tx.Lines = append(append([]string(nil), lines...), tt.extra)
+			inset := Inset(box[2], box[3])
+			broken, err := Break(tx, box[2]-2*inset)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(broken) <= len(tx.Lines) {
+				t.Fatalf("%d lines, want the long ones broken", len(broken))
+			}
+			if broken[slices.Index(broken, "")] != "" || !slices.Contains(broken, "") {
+				t.Errorf("the empty line is gone: %q", broken)
+			}
+			wrapped := tx
+			wrapped.Wrap = true
+			_, _, want := renderText(t, wrapped, box)
+			drawn := tx
+			drawn.Lines = broken
+			_, _, got := renderText(t, drawn, box)
+			if got != want {
+				t.Errorf("content of the broken lines = %q, wrapped = %q", got, want)
+			}
+		})
+	}
+}
+
+func TestBreakErrors(t *testing.T) {
+	gr := mustFont(t, goregular.TTF)
+	tests := []struct {
+		name   string
+		text   Text
+		width  float64
+		script bool
+	}{
+		{"no size", Text{Lines: []string{"a"}}, 100, false},
+		{"an infinite size", Text{Lines: []string{"a"}, Size: math.Inf(1)}, 100, false},
+		{"no width", Text{Lines: []string{"a"}, Size: 10}, 0, false},
+		{"a width that is no number", Text{Lines: []string{"a"}, Size: 10}, math.NaN(), false},
+		{"Arabic", Text{Lines: []string{"مرحبا"}, Size: 10}, 100, true},
+		{"no glyph in Helvetica", Text{Lines: []string{"α"}, Size: 10}, 100, false},
+		{"no glyph in the fonts", Text{Lines: []string{"中"}, Font: gr, Size: 10}, 100, false},
+		{"a control character", Text{Lines: []string{"a\x01"}, Size: 10}, 100, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Break(tt.text, tt.width)
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if errors.Is(err, ErrScript) != tt.script {
+				t.Errorf("error = %v, ErrScript wanted: %v", err, tt.script)
+			}
+		})
+	}
+}
+
+func TestLineHeightAndInset(t *testing.T) {
+	if got := LineHeight(Text{Size: 10}); got != 12 {
+		t.Errorf("line height of 10-point Helvetica = %v, want 12", got)
+	}
+	for _, tt := range []struct{ w, h, want float64 }{{200, 50, 2}, {10, 50, 1}, {200, 9.6, 0.96}} {
+		if got := Inset(tt.w, tt.h); math.Abs(got-tt.want) > 1e-12 {
+			t.Errorf("Inset(%v, %v) = %v, want %v", tt.w, tt.h, got, tt.want)
+		}
 	}
 }
