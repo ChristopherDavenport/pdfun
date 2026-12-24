@@ -72,7 +72,7 @@ func ofFont(t *testing.T, r *pdf.Reader, f *font.Font) obj {
 	t.Helper()
 	var found []obj
 	for _, o := range fontObjects(t, r) {
-		if strings.HasSuffix(o.v.Key("BaseFont").Name(), "+"+f.Name()) {
+		if strings.HasSuffix(strings.TrimSuffix(o.v.Key("BaseFont").Name(), "-Identity-H"), "+"+f.Name()) {
 			found = append(found, o)
 		}
 	}
@@ -250,6 +250,12 @@ func TestEmbeddedCFF(t *testing.T) {
 			cid := top.v.Key("DescendantFonts").Index(0)
 			if got := cid.Key("Subtype").Name(); got != "CIDFontType0" {
 				t.Errorf("descendant subtype = %q", got)
+			}
+			// The Type 0 font is named for its descendant and its CMap,
+			// the descendant and its descriptor for the font alone.
+			base := cid.Key("BaseFont").Name()
+			if !strings.HasSuffix(base, "+"+f.Name()) || top.v.Key("BaseFont").Name() != base+"-Identity-H" || cid.Key("FontDescriptor").Key("FontName").Name() != base {
+				t.Errorf("names %q, %q and %q", top.v.Key("BaseFont").Name(), base, cid.Key("FontDescriptor").Key("FontName").Name())
 			}
 			if !cid.Key("CIDToGIDMap").IsNull() {
 				t.Error("a CIDFontType0 has no CIDToGIDMap")

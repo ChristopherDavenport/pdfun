@@ -575,7 +575,14 @@ func (c *Context) embed(e *embedded) error {
 	for i, b := range sum.Sum(nil)[:6] {
 		tag[i] = 'A' + b%26
 	}
-	base := incr.AppendName(nil, string(tag)+"+"+f.Name())
+	name := string(tag) + "+" + f.Name()
+	base := incr.AppendName(nil, name)
+	// The Type 0 font of a CIDFontType0 is named for it and its CMap too
+	// (ISO 32000-2, 9.7.6.1).
+	whole := base
+	if f.CFF() {
+		whole = incr.AppendName(nil, name+"-Identity-H")
+	}
 	em := float64(f.UnitsPerEm())
 	units := func(v int) string { return num(float64(v) * 1000 / em) }
 
@@ -622,7 +629,7 @@ func (c *Context) embed(e *embedded) error {
 	}
 	unicodes := c.u.Add(incr.StreamBody([]byte("/Filter /FlateDecode\n"), cmap))
 
-	top := fmt.Appendf(nil, "<</Type /Font /Subtype /Type0 /BaseFont %s /Encoding /Identity-H /DescendantFonts [", base)
+	top := fmt.Appendf(nil, "<</Type /Font /Subtype /Type0 /BaseFont %s /Encoding /Identity-H /DescendantFonts [", whole)
 	top = incr.AppendRef(append(incr.AppendRef(top, descendant), "] /ToUnicode "...), unicodes)
 	return c.u.Set(e.ref, append(top, ">>"...))
 }
