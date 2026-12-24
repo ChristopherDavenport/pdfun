@@ -119,7 +119,12 @@ type Text struct {
 	// Color is the text's colour; nil means black.
 	Color color.Color
 	Align Align
-	// Wrap breaks lines wider than the rectangle between words.
+	// Wrap breaks lines wider than the rectangle between words. Each line
+	// broken off keeps its paragraph's direction but is otherwise ordered as
+	// a paragraph of its own, where the bidirectional algorithm (UAX #9,
+	// section 3.4) would order it as part of the whole: punctuation or a
+	// number left at a line's end or start may lie on the other side, and a
+	// direction control does not reach past the end of a line.
 	Wrap bool
 	// Direction is that of the lines. Align is apart from it: Left is left
 	// in a right-to-left line too.

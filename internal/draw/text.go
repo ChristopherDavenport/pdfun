@@ -58,7 +58,8 @@ type Text struct {
 	// word wider than the box between its characters: in a composed line
 	// between graphemes, never within one or within a cluster of glyphs.
 	// Words are what white space separates, so text of a script written
-	// without it is broken where the line ends.
+	// without it is broken where the line ends. Each line broken off is
+	// ordered as a paragraph of its own: see Line.
 	Wrap bool
 	// Direction is that of the lines; Align is apart from it, so that Left
 	// is left in a right-to-left line too.
@@ -67,8 +68,16 @@ type Text struct {
 
 // Line is a line that Break broke off, with the direction of its paragraph:
 // setting Text in that Direction, unwrapped, shows what drawing with Wrap
-// shows. A line is ordered and shaped by itself, so that a direction control
-// or the joining of letters does not reach past its ends.
+// shows.
+//
+// Each line is resolved by itself, in its paragraph's direction, where the
+// bidirectional algorithm (UAX #9, section 3.4) resolves the paragraph as a
+// whole and only then orders each line. So punctuation or a number that
+// stood between text of one direction, and is left at the end or the start of
+// a line, takes its direction from that line alone: of "אסמכתא AB-12 / 34"
+// broken after the slash, the first line shows the slash to the left of
+// AB-12, not to its right. Nor does a direction control, or the joining of
+// letters, reach past the end of a line.
 type Line struct {
 	Text      string
 	Direction Direction // LeftToRight or RightToLeft

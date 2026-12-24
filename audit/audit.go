@@ -74,8 +74,14 @@
 // Lines are broken between words, and within a word that is wider than its
 // column between its characters, never within one; text of a script written
 // without spaces, such as Thai, is broken where the line ends. Where a line
-// is broken, spaces between its words become single ones, and each line is
-// ordered and shaped by itself.
+// is broken, spaces between its words become single ones.
+//
+// Each line broken off keeps its paragraph's direction but is otherwise
+// ordered and shaped as a paragraph of its own, where the bidirectional
+// algorithm (UAX #9, section 3.4) would order it as part of the whole. So
+// punctuation or a number left at a line's end or start may lie on the other
+// side of its neighbour: of a reference written "AB-12 / 34" in a Hebrew
+// value broken after the slash, the slash is shown to the left of AB-12.
 //
 // Every value is set in full, however long, over as many pages as it takes.
 // Only the footer and the title above the later pages are each one line,
