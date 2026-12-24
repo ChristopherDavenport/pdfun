@@ -44,11 +44,13 @@
 // 3 times" would be shown before the name, and a date after Arabic letters
 // from the right, as another date. So the words of a line that run against it
 // are isolated: they are ordered among themselves, and lie in the line where
-// they are written. In a right-to-left line a date with its time, a telephone
-// number, an address or a file name is so shown as it is written. The two ends
-// of a range, "2026-05-04 - 2026-05-06", follow each other as the line is
-// read. The text of Layout's marks holds the characters U+2066 to U+2069 that
-// do this; what is copied from the file does not.
+// they are written. In a left-to-right line each number stays after the name
+// it follows, and names with commas between them keep their order. In a
+// right-to-left one a date with its time, a telephone number, an address or a
+// file name is shown as it is written, while the ends of a range, "2026-05-04 -
+// 2026-05-06", and dates and numbers with commas between them follow each
+// other as the line is read. The text of Layout's marks holds the characters
+// U+2066 to U+2069 that do this; what is copied from the file does not.
 //
 // # Text from strangers
 //

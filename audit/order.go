@@ -77,14 +77,14 @@ func words(rs []rune) []span {
 //
 // In a right-to-left paragraph that is every run of left-to-right words and
 // European numbers, with dashes and the like between them: "2026-05-04 10:12
-// UTC", "Windows 11", a telephone number. The two ends of a range with a dash
-// standing between them are two runs, which follow each other as the line is
-// read.
+// UTC", "Windows 11", a telephone number. Numbers with a dash standing between
+// them, as the ends of a range, or a comma or semicolon after each, are runs
+// of their own, which follow each other as the line is read.
 //
-// In a left-to-right one it is every run of right-to-left words, with a number
-// of up to three digits between two of them, as that of a clause is. What
-// stands between them otherwise is the line's own: of two names with a date
-// after each, each date stays after its name.
+// In a left-to-right one it is every run of right-to-left words, up to a comma
+// or semicolon. Whatever else stands between two of them is the line's own,
+// numbers too: of two names with a number after each, each number stays after
+// its name, and of a list of names the first stays first.
 //
 // Within a word that holds both, such as a file name, the characters that run
 // against the word are isolated in the same way.
@@ -92,45 +92,32 @@ func ordered(p string, dir draw.Direction) string {
 	if dir != draw.RightToLeft && !draw.HasRightToLeft(p) {
 		return p
 	}
-	other, open := draw.RightToLeft, rli
+	runs, open := rightToLeftRun, rli
+	other := draw.RightToLeft
 	if dir == draw.RightToLeft {
-		other, open = draw.LeftToRight, lri
+		runs, open, other = leftToRightRun, lri, draw.LeftToRight
 	}
 	rs := []rune(p)
-	ws := words(rs)
-	sides := make([]draw.Direction, len(ws))
-	for i, w := range ws {
-		sides[i] = side(rs[w.start:w.end])
+	var ws [][]rune
+	var spans []span
+	for _, w := range words(rs) {
+		ws, spans = append(ws, rs[w.start:w.end]), append(spans, w)
 	}
 	var marks []mark
-	for i := 0; i < len(ws); i++ {
-		if sides[i] != other {
-			marks = append(marks, within(rs, ws[i], dir)...)
+	for i := 0; i < len(ws); {
+		n := runs(ws[i:])
+		if n == 0 {
+			marks = append(marks, within(rs, spans[i], dir)...)
+			i++
 			continue
 		}
-		last := i
-	run:
-		for k := i + 1; k < len(ws); k++ {
-			word := rs[ws[k].start:ws[k].end]
-			switch {
-			case sides[k] == other:
-				if other == draw.LeftToRight && dash(rs[ws[k-1].start:ws[k-1].end]) && numeral(rs[ws[i].start:ws[i].end]) && numeral(word) {
-					break run
-				}
-				last = k
-			case other == draw.LeftToRight && sides[k] == draw.Auto:
-			case other == draw.RightToLeft && len(word) <= 3 && !slices.ContainsFunc(word, func(r rune) bool { return !digit(r) }):
-			default:
-				break run
-			}
-		}
-		whole := trim(rs, span{ws[i].start, ws[last].end})
+		whole := trim(rs, span{spans[i].start, spans[i+n-1].end})
 		marks = append(marks, mark{whole.start, open})
-		for _, w := range ws[i : last+1] {
+		for _, w := range spans[i : i+n] {
 			marks = append(marks, within(rs, span{max(w.start, whole.start), min(w.end, whole.end)}, other)...)
 		}
 		marks = append(marks, mark{whole.end, pdi})
-		i = last
+		i += n
 	}
 	var b strings.Builder
 	done := 0
@@ -142,6 +129,51 @@ func ordered(p string, dir draw.Direction) string {
 	b.WriteString(string(rs[done:]))
 	return b.String()
 }
+
+// leftToRightRun returns how many of the words ws, of a right-to-left text,
+// are one run that is isolated in it: 0 when the first is not.
+func leftToRightRun(ws [][]rune) int {
+	n := 0
+	for i, w := range ws {
+		switch d := side(w); {
+		case d == draw.LeftToRight || d == draw.Auto && amount(w):
+			if i > 0 && (dash(ws[i-1]) || listed(ws[i-1])) && numeral(ws[0]) && numeral(w) {
+				return n
+			}
+			n = i + 1
+		case d == draw.RightToLeft || n == 0:
+			return n
+		}
+	}
+	return n
+}
+
+// rightToLeftRun is leftToRightRun for the right-to-left words of a
+// left-to-right text. A word that holds a left-to-right letter or a European
+// digit too is the text's own, and an Arabic-Indic number is a run by itself,
+// as a European one stands by itself.
+func rightToLeftRun(ws [][]rune) int {
+	for i, w := range ws {
+		against := side(w) == draw.RightToLeft && !slices.ContainsFunc(w, func(r rune) bool { return side([]rune{r}) == draw.LeftToRight })
+		number := draw.FirstStrong(string(w), draw.Auto) == draw.Auto
+		switch {
+		case !against || i > 0 && number:
+			return i
+		case number || listed(w):
+			return i + 1
+		}
+	}
+	return len(ws)
+}
+
+// amount reports whether a word is the sign of a currency or of percent, which
+// belongs to the number beside it.
+func amount(word []rune) bool {
+	return !slices.ContainsFunc(word, func(r rune) bool { return r != '%' && !unicode.Is(unicode.Sc, r) })
+}
+
+// listed reports whether a word ends as an entry of a list does.
+func listed(word []rune) bool { return strings.ContainsRune(",;،؛", word[len(word)-1]) }
 
 func dash(word []rune) bool {
 	return len(word) == 1 && strings.ContainsRune("-‐–—", word[0])
@@ -175,7 +207,7 @@ func trim(rs []rune, s span) span {
 			continue
 		}
 		// Two colons are the end of a network address.
-		if !strings.ContainsRune(".,;:!?…", r) || r == ':' && rs[s.end-2] == ':' {
+		if !strings.ContainsRune(".,;:!?…،؛", r) || r == ':' && rs[s.end-2] == ':' {
 			break
 		}
 	}
