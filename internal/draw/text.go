@@ -116,6 +116,44 @@ type line struct {
 	width float64
 }
 
+// glyph is how one character of a text is set: the font that shows it (nil
+// for Helvetica), its code there, a byte or a glyph index, and its width in
+// thousandths of the font size.
+type glyph struct {
+	font  *font.Font
+	code  uint16
+	width float64
+}
+
+// glyph returns how the text's fonts set r, or why none can.
+func (t *Text) glyph(r rune) (glyph, error) {
+	if r == '\t' {
+		r = ' '
+	}
+	switch {
+	case r == utf8.RuneError, unicode.IsControl(r):
+		return glyph{}, fmt.Errorf("text holds the control or invalid character %U", r)
+	case unicode.In(r, shaped...):
+		return glyph{}, fmt.Errorf("%w: %q", ErrScript, r)
+	}
+	for i := -1; i < len(t.Fallback); i++ {
+		f := t.Font
+		if i >= 0 {
+			f = t.Fallback[i]
+		}
+		if f == nil {
+			if code, ok := winAnsi(r); ok {
+				return glyph{code: uint16(code), width: float64(helveticaWidth(code))}, nil
+			}
+			continue
+		}
+		if gid, ok := f.Glyph(r); ok {
+			return glyph{font: f, code: gid, width: float64(f.Advance(gid)) * 1000 / float64(f.UnitsPerEm())}, nil
+		}
+	}
+	return glyph{}, errNoGlyph(r)
+}
+
 // encode sets s in the text's fonts.
 func (c *Context) encode(t *Text, s string) (line, error) {
 	l := line{text: s}
@@ -127,49 +165,37 @@ func (c *Context) encode(t *Text, s string) (line, error) {
 		r.codes = append(r.codes, codes...)
 		l.width += width
 	}
-runes:
 	for _, r := range s {
-		if r == '\t' {
-			r = ' '
+		g, err := t.glyph(r)
+		if err != nil {
+			return line{}, err
 		}
-		switch {
-		case r == utf8.RuneError, unicode.IsControl(r):
-			return line{}, fmt.Errorf("text holds the control or invalid character %U", r)
-		case unicode.In(r, shaped...):
-			return line{}, fmt.Errorf("%w: %q", ErrScript, r)
+		if g.font == nil {
+			add(nil, g.width, byte(g.code))
+			continue
 		}
-		for i := -1; i < len(t.Fallback); i++ {
-			f := t.Font
-			if i >= 0 {
-				f = t.Fallback[i]
+		e := c.face(g.font)
+		if _, seen := e.used[g.code]; !seen {
+			if r == '\t' {
+				r = ' '
 			}
-			if f == nil {
-				if code, ok := winAnsi(r); ok {
-					add(nil, float64(helveticaWidth(code)), code)
-					continue runes
-				}
-				continue
-			}
-			if gid, ok := f.Glyph(r); ok {
-				e := c.face(f)
-				if _, seen := e.used[gid]; !seen {
-					e.used[gid] = r
-				}
-				add(e, float64(f.Advance(gid))*1000/float64(f.UnitsPerEm()), byte(gid>>8), byte(gid))
-				continue runes
-			}
+			e.used[g.code] = r
 		}
-		return line{}, errNoGlyph(r)
+		add(e, g.width, byte(g.code>>8), byte(g.code))
 	}
 	return l, nil
 }
 
 // wrap sets the text's lines, breaking those wider than limit, in
 // thousandths of the font size, between words, and within a word that is
-// wider by itself.
+// wider by itself. The widths of characters are added one by one from the
+// start of a line, as encode adds them, so that a line is measured once and
+// comes out as wide as it is then set.
 func (c *Context) wrap(t *Text, limit float64) ([]line, error) {
 	var out []line
 	for _, s := range t.Lines {
+		// Setting the whole line also finds what cannot be shown, so that
+		// every character below has a glyph.
 		whole, err := c.encode(t, s)
 		if err != nil {
 			return nil, err
@@ -178,48 +204,73 @@ func (c *Context) wrap(t *Text, limit float64) ([]line, error) {
 			out = append(out, whole)
 			continue
 		}
-		cur := ""
-		flush := func() error {
-			l, err := c.encode(t, cur)
-			out, cur = append(out, l), ""
+		var (
+			cur   strings.Builder // the line being filled
+			width float64         // its width
+		)
+		flush := func(s string) error {
+			l, err := c.encode(t, s)
+			out = append(out, l)
 			return err
 		}
-		fits := func(s string) bool {
-			l, err := c.encode(t, s)
-			return err == nil && l.width <= limit
-		}
+		// Words are joined by a space, which the fonts may lack when the
+		// line has other white space only; then no words are joined.
+		space, noSpace := t.glyph(' ')
 		for _, word := range strings.Fields(s) {
-			if cur != "" && fits(cur+" "+word) {
-				cur += " " + word
-				continue
-			}
-			if cur != "" {
-				if err := flush(); err != nil {
-					return nil, err
-				}
-			}
-			// A word wider than the line is broken where it must be.
-			for !fits(word) {
-				n := 0
-				for i := range word {
-					if i > 0 && !fits(word[:i]) {
+			if cur.Len() > 0 && noSpace == nil {
+				joined := width + space.width
+				for _, r := range word {
+					if !(joined <= limit) {
 						break
 					}
-					n = i
+					g, err := t.glyph(r)
+					if err != nil {
+						return nil, err
+					}
+					joined += g.width
 				}
-				if n == 0 { // not even one character fits: one a line
-					_, n = utf8.DecodeRuneInString(word)
+				if joined <= limit {
+					cur.WriteByte(' ')
+					cur.WriteString(word)
+					width = joined
+					continue
 				}
-				cur = word[:n]
-				if err := flush(); err != nil {
+			}
+			if cur.Len() > 0 {
+				if err := flush(cur.String()); err != nil {
 					return nil, err
 				}
-				word = word[n:]
+				cur.Reset()
 			}
-			cur = word
+			// A word wider than the line is broken where it must be.
+			start := 0
+			width = 0
+			for i, r := range word {
+				g, err := t.glyph(r)
+				if err != nil {
+					return nil, err
+				}
+				if !(width+g.width <= limit) {
+					if i > start {
+						if err := flush(word[start:i]); err != nil {
+							return nil, err
+						}
+						start, width = i, 0
+					}
+					if !(g.width <= limit) { // not even one character fits: one a line
+						start = i + utf8.RuneLen(r)
+						if err := flush(word[i:start]); err != nil {
+							return nil, err
+						}
+						continue
+					}
+				}
+				width += g.width
+			}
+			cur.WriteString(word[start:])
 		}
-		if cur != "" {
-			if err := flush(); err != nil {
+		if cur.Len() > 0 {
+			if err := flush(cur.String()); err != nil {
 				return nil, err
 			}
 		}
@@ -247,6 +298,21 @@ func Break(t Text, width float64) ([]string, error) {
 		out[i] = l.text
 	}
 	return out, nil
+}
+
+// Width returns the width of s in points at t.Size, which must be set, as
+// drawing sets it on one line. It draws nothing, and refuses what drawing
+// would refuse.
+func Width(t Text, s string) (float64, error) {
+	if !(t.Size > 0) || math.IsInf(t.Size, 0) {
+		return 0, fmt.Errorf("font size %v is not a size to measure at", t.Size)
+	}
+	c := &Context{fonts: map[*font.Font]*embedded{}}
+	l, err := c.encode(&t, s)
+	if err != nil {
+		return 0, err
+	}
+	return l.width * t.Size / 1000, nil
 }
 
 // LineHeight returns the distance between the baselines of t at t.Size.

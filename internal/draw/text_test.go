@@ -5,10 +5,13 @@ import (
 	"errors"
 	"image/color"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/christopherdavenport/pdfun/font"
 	"github.com/digitorus/pdf"
@@ -629,5 +632,223 @@ func TestLineHeightAndInset(t *testing.T) {
 		if got := Inset(tt.w, tt.h); math.Abs(got-tt.want) > 1e-12 {
 			t.Errorf("Inset(%v, %v) = %v, want %v", tt.w, tt.h, got, tt.want)
 		}
+	}
+}
+
+// quadraticWrap is wrap as it was before it kept a running width: it sets
+// each candidate line anew. It says where lines must break.
+func quadraticWrap(c *Context, t *Text, limit float64) ([]line, error) {
+	var out []line
+	for _, s := range t.Lines {
+		whole, err := c.encode(t, s)
+		if err != nil {
+			return nil, err
+		}
+		if whole.width <= limit {
+			out = append(out, whole)
+			continue
+		}
+		cur := ""
+		flush := func() error {
+			l, err := c.encode(t, cur)
+			out, cur = append(out, l), ""
+			return err
+		}
+		fits := func(s string) bool {
+			l, err := c.encode(t, s)
+			return err == nil && l.width <= limit
+		}
+		for _, word := range strings.Fields(s) {
+			if cur != "" && fits(cur+" "+word) {
+				cur += " " + word
+				continue
+			}
+			if cur != "" {
+				if err := flush(); err != nil {
+					return nil, err
+				}
+			}
+			for !fits(word) {
+				n := 0
+				for i := range word {
+					if i > 0 && !fits(word[:i]) {
+						break
+					}
+					n = i
+				}
+				if n == 0 {
+					_, n = utf8.DecodeRuneInString(word)
+				}
+				cur = word[:n]
+				if err := flush(); err != nil {
+					return nil, err
+				}
+				word = word[n:]
+			}
+			cur = word
+		}
+		if cur != "" {
+			if err := flush(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+func TestWrapBreaksAsBefore(t *testing.T) {
+	gr := mustFont(t, goregular.TTF)
+	vibes := greatVibes(t)
+	fonts := []struct {
+		name  string
+		text  Text
+		chars string
+	}{
+		{"Helvetica", Text{}, "aaeiiilmMW.,-@é€\u00a0  \t"},
+		{"Helvetica with a fallback", Text{Fallback: []*font.Font{gr}}, "abiW.é αβγЖ\u00a0\u2003  "},
+		{"goregular", Text{Font: gr}, "aaeiiilmMW.,-@é€αЖ\u00a0\u3000  \t"},
+		{"with a fallback", Text{Font: vibes, Fallback: []*font.Font{gr}}, "aeilmMW.TfAV αβγЖи\u00a0\u2009   "},
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	for _, tt := range fonts {
+		t.Run(tt.name, func(t *testing.T) {
+			alphabet := []rune(tt.chars)
+			// Characters the fonts lack would only be refused.
+			alphabet = slices.DeleteFunc(alphabet, func(r rune) bool {
+				_, err := tt.text.glyph(r)
+				return err != nil
+			})
+			broken := 0
+			for range 1500 {
+				tx := tt.text
+				for range 1 + rng.IntN(3) {
+					s := make([]rune, rng.IntN(60))
+					for i := range s {
+						s[i] = alphabet[rng.IntN(len(alphabet))]
+						if rng.IntN(6) == 0 {
+							s[i] = ' '
+						}
+					}
+					tx.Lines = append(tx.Lines, string(s))
+				}
+				c := New(nil)
+				// The width of a piece of a line, so that a line that just
+				// fits is met, rounding and all; or any width.
+				limit := 100 + rng.Float64()*12000
+				if s := []rune(tx.Lines[0]); len(s) > 1 && rng.IntN(3) > 0 {
+					from := rng.IntN(len(s) - 1)
+					piece := strings.TrimSpace(string(s[from : from+1+rng.IntN(len(s)-from-1)]))
+					if rng.IntN(2) == 0 {
+						piece = strings.Join(strings.Fields(piece), " ")
+					}
+					l, err := c.encode(&tx, piece)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if l.width > 0 {
+						limit = l.width
+					}
+				}
+				want, err := quadraticWrap(c, &tx, limit)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := c.wrap(&tx, limit)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !slices.EqualFunc(got, want, func(a, b line) bool {
+					return a.text == b.text && a.width == b.width && slices.EqualFunc(a.runs, b.runs, func(x, y run) bool {
+						return x.face == y.face && string(x.codes) == string(y.codes)
+					})
+				}) {
+					texts := func(ls []line) (out []string) {
+						for _, l := range ls {
+							out = append(out, l.text)
+						}
+						return out
+					}
+					t.Fatalf("%q at %v: lines %q, want %q", tx.Lines, limit, texts(got), texts(want))
+				}
+				if len(want) > len(tx.Lines) {
+					broken++
+				}
+			}
+			if broken < 500 {
+				t.Errorf("only %d of the cases broke a line", broken)
+			}
+		})
+	}
+}
+
+// TestBreakIsLinear sets a million characters, which took many seconds and
+// more when each candidate line was set anew.
+func TestBreakIsLinear(t *testing.T) {
+	gr := mustFont(t, goregular.TTF)
+	word := strings.Repeat("abcdefghij", 100_000)
+	words := strings.Repeat("abcd efgh ", 100_000)
+	for _, tt := range []struct {
+		name  string
+		s     string
+		font  *font.Font
+		width float64
+	}{
+		{"one word", word, nil, 500},
+		{"words", words, nil, 500},
+		{"one word in long lines", word, gr, 1e6},
+		{"words in long lines", words, gr, 1e6},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			from := time.Now()
+			lines, err := Break(Text{Lines: []string{tt.s}, Font: tt.font, Size: 10}, tt.width)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(from); took > 10*time.Second {
+				t.Errorf("took %v", took)
+			}
+			letters := 0
+			for _, l := range lines {
+				letters += len(l) - strings.Count(l, " ")
+			}
+			if want := len(tt.s) - strings.Count(tt.s, " "); letters != want || len(lines) < 2 {
+				t.Errorf("%d letters on %d lines, want %d", letters, len(lines), want)
+			}
+		})
+	}
+}
+
+func TestWidth(t *testing.T) {
+	gr := mustFont(t, goregular.TTF)
+	// "Hello" is 2278 thousandths of Helvetica's size.
+	if w, err := Width(Text{Size: 10}, "Hello"); err != nil || math.Abs(w-22.78) > 1e-9 {
+		t.Errorf("Width = %v, %v; want 22.78", w, err)
+	}
+	for _, tx := range []Text{{Size: 9}, {Font: gr, Size: 18}} {
+		// As drawing sets it: right-aligned text starts its width short of
+		// the box's right edge, less the inset.
+		tx.Lines, tx.Align = []string{"Zoë Müller\t– 1"}, Right
+		w, err := Width(tx, tx.Lines[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, content := renderText(t, tx, textBox)
+		if x := textLines(t, content)[0].x; math.Abs(x-(200-2-w)) > 1e-4 {
+			t.Errorf("drawn at %v, want %v", x, 200-2-w)
+		}
+	}
+	if w, err := Width(Text{Size: 10}, ""); err != nil || w != 0 {
+		t.Errorf("Width of nothing = %v, %v", w, err)
+	}
+	for _, tt := range []struct {
+		text Text
+		s    string
+	}{{Text{}, "a"}, {Text{Size: math.NaN()}, "a"}, {Text{Size: 10}, "α"}, {Text{Size: 10}, "a\nb"}} {
+		if _, err := Width(tt.text, tt.s); err == nil {
+			t.Errorf("Width(size %v, %q): no error", tt.text.Size, tt.s)
+		}
+	}
+	if _, err := Width(Text{Size: 10}, "שלום"); !errors.Is(err, ErrScript) {
+		t.Errorf("Hebrew: %v, want ErrScript", err)
 	}
 }
