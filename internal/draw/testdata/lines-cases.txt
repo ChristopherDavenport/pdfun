@@ -1,0 +1,48 @@
+# Composed lines for TestLinesAsHarfBuzz; see scripts/hb-golden.sh, which must
+# be run after a change. A line: "line", its direction, its fonts, its text.
+# Each run: font, script, direction, text, before, after.
+
+# Runs are in the order they lie in, from the left.
+# Marks placed off the pen.
+line	auto	NotoSansHebrew-Regular.ttf	שָׁלוֹם עֲלֵיכֶם
+NotoSansHebrew-Regular.ttf	Hebr	rtl	שָׁלוֹם עֲלֵיכֶם	-	-
+
+line	auto	NotoSansDevanagari-Regular.ttf	हिन्दी में लिखा
+NotoSansDevanagari-Regular.ttf	Deva	ltr	हिन्दी में लिखा	-	-
+
+line	auto	NotoNaskhArabic-Regular.ttf	مُحَمَّد عَبْد الله
+NotoNaskhArabic-Regular.ttf	Arab	rtl	مُحَمَّد عَبْد الله	-	-
+
+line	auto	NotoSansThai-Regular.ttf	ที่นี่ ยิ่งลักษณ์
+NotoSansThai-Regular.ttf	Thai	ltr	ที่นี่ ยิ่งลักษณ์	-	-
+
+line	auto	NotoSansMyanmar-Regular.ttf	အောင်ဆန်းစုကြည်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	အောင်ဆန်းစုကြည်	-	-
+
+line	auto	NotoSansKhmer-Regular.ttf	ខ្មែរ ស្រី ភ្នំពេញ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ខ្មែរ ស្រី ភ្នំពេញ	-	-
+
+line	auto	NotoSansSinhala-Regular.ttf	ශ්‍රී ලංකා
+NotoSansSinhala-Regular.ttf	Sinh	ltr	ශ්‍රී ලංකා	-	-
+
+# Letters join across a change of font: the first font lacks meem.
+line	auto	NotoNaskhArabic-Regular.ttf-U+0645,NotoNaskhArabic-Regular.ttf	محمد
+NotoNaskhArabic-Regular.ttf-U+0645	Arab	rtl	د	محم	-
+NotoNaskhArabic-Regular.ttf	Arab	rtl	م	مح	د
+NotoNaskhArabic-Regular.ttf-U+0645	Arab	rtl	ح	م	مد
+NotoNaskhArabic-Regular.ttf	Arab	rtl	م	-	حمد
+
+# And across a change of bidi level, over the control that makes it.
+line	auto	NotoNaskhArabic-Regular.ttf	بب‫بب‬
+NotoNaskhArabic-Regular.ttf	Arab	rtl	بب	بب‫	‬
+NotoNaskhArabic-Regular.ttf	Arab	rtl	بب	-	‫بب‬
+
+# Several scripts in one line, and digits in a right-to-left one.
+line	auto	NotoSansDevanagari-Regular.ttf,NotoNaskhArabic-Regular.ttf,NotoSansHebrew-Regular.ttf	नमस्ते عَبْد יְהוּדָה
+NotoSansDevanagari-Regular.ttf	Deva	ltr	नमस्ते 	-	عَبْد יְהוּדָה
+NotoSansHebrew-Regular.ttf	Hebr	rtl	יְהוּדָה	नमस्ते عَبْد 	-
+NotoNaskhArabic-Regular.ttf	Arab	rtl	عَبْد 	नमस्ते 	יְהוּדָה
+
+line	auto	NotoNaskhArabic-Regular.ttf	العقد رقم 2026
+NotoNaskhArabic-Regular.ttf	Arab	ltr	2026	العقد رقم 	-
+NotoNaskhArabic-Regular.ttf	Arab	rtl	العقد رقم 	-	2026

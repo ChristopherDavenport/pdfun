@@ -248,12 +248,12 @@ func TestControlsRefused(t *testing.T) {
 	}
 }
 
-// shownGlyph is a glyph as a content stream places it: x in thousandths of
-// the size from the start of its line.
+// shownGlyph is a glyph as a content stream places it: x from the start of
+// its line and y above its baseline, in thousandths of the size.
 type shownGlyph struct {
 	font *embedded // nil for Helvetica
 	code uint16
-	x    float64
+	x, y float64
 }
 
 // shownUnit is a glyph, or content marked with its text.
@@ -278,6 +278,8 @@ func units(t testing.TB, c *Context, content []byte) [][]shownUnit {
 		cur   *shownUnit
 		face  *embedded
 		pen   float64
+		rise  float64 // in points
+		size  float64
 		array bool
 		last  []string
 		items []string
@@ -292,7 +294,7 @@ func units(t testing.TB, c *Context, content []byte) [][]shownUnit {
 			step = 1
 		}
 		for i := 0; i+step <= len(b); i += step {
-			g := shownGlyph{font: face, code: uint16(b[i]), x: pen}
+			g := shownGlyph{font: face, code: uint16(b[i]), x: pen, y: rise * 1000 / size}
 			if face == nil {
 				pen += float64(helveticaWidth(b[i]))
 			} else {
@@ -341,6 +343,9 @@ func units(t testing.TB, c *Context, content []byte) [][]shownUnit {
 			show(strings.Trim(last[len(last)-1], "<>"))
 		case tok == "Tf":
 			face = byName[last[len(last)-2]]
+			size, _ = strconv.ParseFloat(last[len(last)-1], 64)
+		case tok == "Ts":
+			rise, _ = strconv.ParseFloat(last[len(last)-1], 64)
 		case tok == "Td":
 			out, pen = append(out, nil), 0
 		default:
@@ -979,6 +984,24 @@ func TestComplexScriptRunsAreShaped(t *testing.T) {
 				t.Errorf("%q: %q, script %s, direct %v", tt.s, string(rs[sg.from:sg.to]), sg.script, sg.direct)
 			}
 		}
+	}
+}
+
+// TestShapedToNothing: a font whose tables put glyph 0 in a letter's place
+// is refused, not drawn.
+func TestShapedToNothing(t *testing.T) {
+	bad := mustFont(t, testfonts.Substituting(testfonts.Hebrew(), 'א', 0))
+	tx := Text{Lines: []string{"בא"}, Font: bad, Size: 10}
+	_, broken := Break(tx, 100)
+	_, width := Width(tx, tx.Lines[0])
+	for what, err := range map[string]error{"Break": broken, "Width": width} {
+		if err == nil || !strings.Contains(err.Error(), "no font of the text can show 'א'") {
+			t.Errorf("%s: %v, want the letter refused", what, err)
+		}
+	}
+	// The other letters are drawn.
+	if _, err := Width(tx, "בג"); err != nil {
+		t.Errorf("a letter the rule leaves alone: %v", err)
 	}
 }
 

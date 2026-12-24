@@ -1,0 +1,30 @@
+# Written by scripts/hb-golden.sh with hb-shape (HarfBuzz) 9.0.0.
+line	auto	NotoSansHebrew-Regular.ttf	שָׁלוֹם עֲלֵיכֶם
+NotoSansHebrew-Regular.ttf	Hebr	rtl	שָׁלוֹם עֲלֵיכֶם	-	-	[23=15+684|91=13@45,0+0|52=13+515|138=12@-7,0+288|117=10@110,0+0|55=10+522|36=8@94,0+0|10=8+593|106=7+270|23=6+684|46=4@82,0+0|124=4@-10,0+291|55=3+522|79=0@227,0+0|100=0@539,0+0|96=0+730]
+line	auto	NotoSansDevanagari-Regular.ttf	हिन्दी में लिखा
+NotoSansDevanagari-Regular.ttf	Deva	ltr	हिन्दी में लिखा	-	-	[544=0+259|88=0+531|245=2+309|73=4+531|33=4+259|3=6+260|80=7+598|512=7+0|3=10+260|549=11+259|83=11+678|57=13+818|31=13+259]
+line	auto	NotoNaskhArabic-Regular.ttf	مُحَمَّد عَبْد الله
+NotoNaskhArabic-Regular.ttf	Arab	rtl	مُحَمَّد عَبْد الله	-	-	[81=18+452|68=17+245|70=16+212|8=15+238|3=14+221|27=13+474|388=11@95,-230+0|323=11@90,-31+0|16=11+292|380=9@120,-181+0|47=9+505|3=8+221|27=7+474|380=4@107,-64+0|374=4@109,-186+0|76=4+413|380=2@200,-172+0|24=2+666|381=0@143,-196+0|77=0+456]
+line	auto	NotoSansThai-Regular.ttf	ที่นี่ ยิ่งลักษณ์
+NotoSansThai-Regular.ttf	Thai	ltr	ที่นี่ ยิ่งลักษณ์	-	-	[117=0+609|94=0@-3,0+0|44=0@-3,0+0|71=3+613|94=3+0|44=3+0|111=6+260|136=7+594|92=7@8,0+0|44=7@8,-59+0|58=10+537|33=11+571|45=11@-7,0+0|29=13+600|107=14+640|70=15+909|112=15+0]
+line	auto	NotoSansMyanmar-Regular.ttf	အောင်ဆန်းစုကြည်
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	အောင်ဆန်းစုကြည်	-	-	[372=0+618|37=0+1068|368=0+455|8=3+650|381=3@-7,0+0|10=5+1127|24=6+570|381=6@43,0+0|379=6+346|9=9+674|209=9@-16,0+0|198=11+229|4=11+1124|14=13+1109|381=13@-7,0+0]
+line	auto	NotoSansKhmer-Regular.ttf	ខ្មែរ ស្រី ភ្នំពេញ
+NotoSansKhmer-Regular.ttf	Khmr	ltr	ខ្មែរ ស្រី ភ្នំពេញ	-	-	[108=0+288|26=0+635|192=0@22,-26+0|54=4+288|3=5+260|196=6+287|59=6+928|85=6@-32,-29+0|3=10+260|51=11+635|185=11@2,-26+0|113=11@-23,-29+0|107=15+288|50=15+635|34=17+952]
+line	auto	NotoSansSinhala-Regular.ttf	ශ්‍රී ලංකා
+NotoSansSinhala-Regular.ttf	Sinh	ltr	ශ්‍රී ලංකා	-	-	[58=0+915|130=0@-865,0+0|96=0@-748,0+0|3=5+390|56=6+852|64=6+470|23=8+1007|82=8+338]
+line	auto	NotoNaskhArabic-Regular.ttf-U+0645,NotoNaskhArabic-Regular.ttf	محمد
+NotoNaskhArabic-Regular.ttf-U+0645	Arab	rtl	د	محم	-	[27=0+474]
+NotoNaskhArabic-Regular.ttf	Arab	rtl	م	مح	د	[76=0+413]
+NotoNaskhArabic-Regular.ttf-U+0645	Arab	rtl	ح	م	مد	[24=0+666]
+NotoNaskhArabic-Regular.ttf	Arab	rtl	م	-	حمد	[77=0+456]
+line	auto	NotoNaskhArabic-Regular.ttf	بب‫بب‬
+NotoNaskhArabic-Regular.ttf	Arab	rtl	بب	بب‫	‬	[323=1@338,-31+0|15=1+817|323=0@90,-31+0|16=0+292]
+NotoNaskhArabic-Regular.ttf	Arab	rtl	بب	-	‫بب‬	[323=1@90,-31+0|16=1+292|323=0@70,-31+0|19=0+275]
+line	auto	NotoSansDevanagari-Regular.ttf,NotoNaskhArabic-Regular.ttf,NotoSansHebrew-Regular.ttf	नमस्ते عَبْد יְהוּדָה
+NotoSansDevanagari-Regular.ttf	Deva	ltr	नमस्ते 	-	عَبْد יְהוּדָה	[75=0+555|80=1+598|256=2+389|71=4+570|40=4+0|3=6+260]
+NotoSansHebrew-Regular.ttf	Hebr	rtl	יְהוּדָה	नमस्ते عَبْد 	-	[42=7+627|79=5@207,0+0|16=5@-20,0+522|15=3@-44,0+0|124=3+301|42=2+627|95=0@67,0+0|138=0@-20,0+275]
+NotoNaskhArabic-Regular.ttf	Arab	rtl	عَبْد 	नमस्ते 	יְהוּדָה	[3=5+221|27=4+474|388=2@95,-230+0|323=2@90,-31+0|16=2+292|380=0@120,-181+0|47=0+505]
+line	auto	NotoNaskhArabic-Regular.ttf	العقد رقم 2026
+NotoNaskhArabic-Regular.ttf	Arab	ltr	2026	العقد رقم 	-	[116=0+559|114=1+559|116=2+559|120=3+559]
+NotoNaskhArabic-Regular.ttf	Arab	rtl	العقد رقم 	-	2026	[3=9+221|75=8+528|294=7@43,-243+0|51=7+420|28=6+386|3=5+221|27=4+474|294=3@58,-333+0|50=3+387|46=2+414|70=1+212|8=0+238]
