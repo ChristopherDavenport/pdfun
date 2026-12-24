@@ -13,7 +13,9 @@ import (
 
 // ErrScript is returned for appearance text whose characters a font given
 // has, but for which no font given has the layout tables to set the script,
-// as Arabic and the scripts of India need them.
+// as Arabic and the scripts of India need them. Text is also refused for a
+// character no font shows, a control character, and more than 64 characters
+// that make one, such as a letter under thousands of marks.
 var ErrScript = draw.ErrScript
 
 // Appearance is how a visible signature looks: an image, lines of text, or

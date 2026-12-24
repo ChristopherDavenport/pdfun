@@ -24,7 +24,9 @@
 // can show '中' (U+4E2D)"); a script whose letters a font has, but not the
 // layout tables to set it, is stamp.ErrScript. Nothing is replaced or left
 // out, so an application that lays out a signer's name and words with Layout
-// when the signer is invited finds out then, not at the signing.
+// when the signer is invited finds out then, not at the signing. So are more
+// than 64 characters that make one, such as a letter under thousands of
+// marks, in text that is not set one glyph a character.
 //
 // # Direction
 //

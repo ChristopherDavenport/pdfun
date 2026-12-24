@@ -982,6 +982,40 @@ func TestComplexScriptRunsAreShaped(t *testing.T) {
 	}
 }
 
+// TestHugeGrapheme: more characters in one than any text has are refused,
+// marks and characters that show nothing alike.
+func TestHugeGrapheme(t *testing.T) {
+	a := parseAll(t)
+	for _, tt := range []struct {
+		name, s string
+		font    *font.Font
+	}{
+		{"marks", "a" + strings.Repeat("\u0301", 80_000), a.latin},
+		{"Arabic marks", "\u0645" + strings.Repeat("\u064e", 80_000), a.arabic},
+		{"tags", "a" + strings.Repeat("\U000e0041", 20_000), a.latin},
+		{"one too many", "a" + strings.Repeat("\u0301", maxGrapheme), a.latin},
+	} {
+		tx := Text{Lines: []string{tt.s}, Font: tt.font, Size: 10}
+		from := time.Now()
+		_, broken := Break(tx, 100)
+		_, width := Width(tx, tt.s)
+		_, u := document(t)
+		_, drawn := setText(New(u), tx, textBox)
+		for what, err := range map[string]error{"Break": broken, "Width": width, "drawing": drawn} {
+			if err == nil || !strings.Contains(err.Error(), "make one") {
+				t.Errorf("%s: %s: %v", tt.name, what, err)
+			}
+		}
+		if took := time.Since(from); took > 10*time.Second {
+			t.Errorf("%s: took %v", tt.name, took)
+		}
+	}
+	most := "\u0645" + strings.Repeat("\u064e", maxGrapheme-1)
+	if _, err := Width(Text{Font: a.arabic, Size: 10}, most); err != nil {
+		t.Errorf("%d characters in one: %v", maxGrapheme, err)
+	}
+}
+
 // FuzzText draws random text in all the fonts: nothing panics, every
 // character of a composed line is in one cluster, and the glyphs lie where the
 // width says.

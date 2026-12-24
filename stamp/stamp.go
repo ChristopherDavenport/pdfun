@@ -56,7 +56,9 @@ var (
 	ErrNotPermitted = errors.New("the document's certification signature does not permit annotations")
 	// ErrScript is returned for text whose characters a font given has, but
 	// for which no font given has the layout tables to set the script, as
-	// Arabic and the scripts of India need them.
+	// Arabic and the scripts of India need them. Text is also refused for a
+	// character no font shows, a control character, and more than 64
+	// characters that make one, such as a letter under thousands of marks.
 	ErrScript = draw.ErrScript
 	// ErrEncrypted is returned for encrypted files.
 	ErrEncrypted = incr.ErrEncrypted

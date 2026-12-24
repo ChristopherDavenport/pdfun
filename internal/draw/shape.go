@@ -175,11 +175,22 @@ type segment struct {
 // rtl reports whether the segment runs right to left.
 func (s segment) rtl() bool { return s.level%2 == 1 }
 
+// maxGrapheme is the most characters that may make one grapheme: what is
+// taken for one character, such as a letter and its marks or a sequence of
+// emoji, is a few of them. Thousands are no text, though they take time to
+// set, and may add much to a file that no reader sees.
+const maxGrapheme = 64
+
 // itemize cuts the line rs, of a paragraph of direction dir, into segments in
 // the order of their characters. starts says at which characters, and at the
 // end, a grapheme starts.
 func (c *Context) itemize(t *Text, rs []rune, dir Direction) (segments []segment, starts []bool, err error) {
 	graphemes := c.graphemes(rs)
+	for _, g := range graphemes {
+		if n := g.to - g.from; n > maxGrapheme {
+			return nil, nil, fmt.Errorf("%d characters from %q (%U) on make one, more than the %d that are set as one", n, rs[g.from], rs[g.from], maxGrapheme)
+		}
+	}
 	joinScripts(rs, graphemes)
 	if err := c.chooseFonts(t, rs, graphemes); err != nil {
 		return nil, nil, err
