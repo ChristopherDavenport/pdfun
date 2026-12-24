@@ -16,6 +16,8 @@ func FuzzFlatten(f *testing.F) {
 	f.Add([]byte{32, 10, 32, 10, 14}, []byte{32, 10, 11}, []byte{})
 	f.Add([]byte{140, 141, 1, 140, 19, 0xC0, 32, 29, 14}, []byte{11}, []byte{255, 0, 1, 0, 0, 12, 23, 12, 27, 11})
 	f.Add([]byte{140, 141, 12, 10, 12, 30, 139, 12, 29, 28, 1, 0, 247, 0, 251, 0, 12, 35, 14}, []byte{}, []byte{})
+	// dotsection, and subroutines without return.
+	f.Add([]byte{32, 12, 0, 10, 12, 0, 14}, []byte{140, 141, 21, 32, 29}, []byte{140, 141, 5})
 	f.Fuzz(func(t *testing.T, code, local, global []byte) {
 		index := func(item []byte) cffIndex {
 			b := appendIndex(nil, [][]byte{item})

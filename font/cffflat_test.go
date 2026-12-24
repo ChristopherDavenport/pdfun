@@ -21,8 +21,9 @@ type cffSpec struct {
 	top                  []byte // operators added to the Top DICT
 	// after and fdAfter are added at the end of the Top DICT and of each font
 	// DICT, where they take the place of what came before.
-	after, fdAfter []byte
-	names          [][]byte // of the Name INDEX, one by default
+	after   []byte
+	fdAfter [][]byte // by font DICT; those beyond it have nothing added
+	names   [][]byte // of the Name INDEX, one by default
 	// fds makes a CID-keyed font of these local subroutines a font DICT, and
 	// fdSelect is its FDSelect structure.
 	fds      [][][]byte
@@ -67,10 +68,15 @@ func (s cffSpec) table() []byte {
 	charsAt := len(head) + len(top(0, 0, 0, 0, 0)) + 2 + len(global)
 	fdSelectAt := charsAt + len(chars)
 	fdArrayAt := fdSelectAt + len(s.fdSelect)
-	dictLen := 11 + len(s.fdAfter) // of a font DICT
+	fdAfter := make([][]byte, len(locals))
+	copy(fdAfter, s.fdAfter)
 	privateAt := fdArrayAt
 	if cid {
-		privateAt += len(putIndex(make([][]byte, len(locals))...)) + dictLen*len(locals)
+		sizes := make([][]byte, len(locals))
+		for i := range sizes {
+			sizes[i] = make([]byte, 11+len(fdAfter[i])) // a font DICT
+		}
+		privateAt += len(putIndex(sizes...))
 	}
 
 	// Each Private DICT is followed by its local subroutines.
@@ -86,7 +92,7 @@ func (s cffSpec) table() []byte {
 			firstLen = len(p)
 		}
 		dict := append(append(off(len(p)), off(privateAt+len(privates))...), 18)
-		dicts = append(dicts, append(dict, s.fdAfter...))
+		dicts = append(dicts, append(dict, fdAfter[i]...))
 		privates = append(privates, p...)
 		if len(subrs) > 0 {
 			privates = append(privates, putIndex(subrs...)...)
@@ -130,30 +136,31 @@ func cffFont(s cffSpec) []byte { return otfFile(len(s.chars), s.table()) }
 type op int
 
 const (
-	hstem     op = 1
-	rlineto   op = 5
-	callsubr  op = 10
-	ret       op = 11
-	endchar   op = 14
-	hstemhm   op = 18
-	hintmask  op = 19
-	cntrmask  op = 20
-	rmoveto   op = 21
-	vstemhm   op = 23
-	callgsubr op = 29
-	abs       op = 1209
-	add       op = 1210
-	drop      op = 1218
-	put       op = 1220
-	get       op = 1221
-	ifelse    op = 1222
-	random    op = 1223
-	dup       op = 1227
-	exch      op = 1228
-	index     op = 1229
-	roll      op = 1230
-	hflex     op = 1234
-	flex      op = 1235
+	hstem      op = 1
+	rlineto    op = 5
+	callsubr   op = 10
+	ret        op = 11
+	endchar    op = 14
+	hstemhm    op = 18
+	hintmask   op = 19
+	cntrmask   op = 20
+	rmoveto    op = 21
+	vstemhm    op = 23
+	callgsubr  op = 29
+	dotsection op = 1200
+	abs        op = 1209
+	add        op = 1210
+	drop       op = 1218
+	put        op = 1220
+	get        op = 1221
+	ifelse     op = 1222
+	random     op = 1223
+	dup        op = 1227
+	exch       op = 1228
+	index      op = 1229
+	roll       op = 1230
+	hflex      op = 1234
+	flex       op = 1235
 )
 
 func cs(items ...any) []byte {
@@ -273,6 +280,20 @@ func TestFlatten(t *testing.T) {
 		},
 		{"no endchar", cs(1, 2, rmoveto), nil, nil, cs(1, 2, rmoveto, endchar)},
 		{"nothing at all", nil, nil, nil, cs(endchar)},
+		{
+			"subroutines without return", cs(sub(0), callsubr, 5, 6, rlineto, endchar),
+			[][]byte{cs(1, 2, rmoveto, sub(0), callgsubr)}, [][]byte{cs(3, 4, rlineto)},
+			cs(1, 2, rmoveto, 3, 4, rlineto, 5, 6, rlineto, endchar),
+		},
+		{
+			"a number left by a subroutine without return", cs(sub(1), callsubr, callsubr, endchar),
+			[][]byte{cs(1, 2, rmoveto, ret), cs(sub(0))}, nil, cs(1, 2, rmoveto, endchar),
+		},
+		{"dotsection", cs(dotsection, 1, 2, rmoveto, dotsection, 3, 4, rlineto, dotsection, endchar), nil, nil, cs(1, 2, rmoveto, 3, 4, rlineto, endchar)},
+		{
+			"dotsection leaves the stack", cs(sub(0), dotsection, callsubr, endchar), [][]byte{cs(1, 2, rmoveto, ret)}, nil,
+			cs(1, 2, rmoveto, endchar),
+		},
 		{"ten deep", cs(sub(0), callsubr, endchar), calls(10), nil, cs(1, 2, rmoveto, endchar)},
 	}
 	for _, tt := range tests {
@@ -345,7 +366,6 @@ func TestFlattenErrors(t *testing.T) {
 		{"hint mask cut", cs(numbers(18), hstemhm, hintmask, []byte{0}), nil, "hint mask"},
 		{"hint mask that would run into the caller", cs(sub(0), callsubr, []byte{0}, endchar), [][]byte{cs(1, 2, hstem, hintmask)}, "hint mask"},
 		{"return at the top", cs(ret), nil, "return outside"},
-		{"subroutine without return", call, [][]byte{cs(1, 2, rmoveto)}, "without return"},
 		{"seac", cs(1, 2, 3, 4, endchar), nil, "seac"},
 		{"seac with a width", cs(1, 2, 3, 4, 5, endchar), nil, "seac"},
 		{"seac in a subroutine", cs(1, 2, 3, sub(0), callsubr), [][]byte{cs(4, endchar)}, "seac"},
@@ -383,7 +403,7 @@ func TestSubsetCFFTooLarge(t *testing.T) {
 	}
 	f := mustParse(t, cffFont(cffSpec{chars: chars, local: local}))
 	start := time.Now()
-	if _, err := f.Subset(allGlyphs(f)); err == nil || !strings.Contains(err.Error(), "of the subset are too long") {
+	if _, err := f.Subset(allGlyphs(f)); err == nil || !strings.Contains(err.Error(), "of the subset take too long") {
 		t.Errorf("error %v", err)
 	}
 	t.Logf("refused after %v", time.Since(start))

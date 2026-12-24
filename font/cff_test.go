@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/christopherdavenport/pdfun/font"
@@ -28,8 +29,9 @@ func cffFonts() []testFont {
 
 // dictOp is an operator of a DICT with its operands.
 type dictOp struct {
-	op       int // 1200+b for an escaped operator
-	args     []int
+	op       int   // 1200+b for an escaped operator
+	args     []int // reals are 0 here
+	nums     []float64
 	operands []byte
 	entry    []byte // operands and operator
 }
@@ -37,6 +39,7 @@ type dictOp struct {
 func parseDict(b []byte) []dictOp {
 	var out []dictOp
 	var args []int
+	var nums []float64
 	start := 0
 	for i := 0; i < len(b); {
 		switch c := int(b[i]); {
@@ -45,17 +48,31 @@ func parseDict(b []byte) []dictOp {
 			if c == 12 {
 				op, size = 1200+int(b[i+1]), 2
 			}
-			out = append(out, dictOp{op, args, b[start:i], b[start : i+size]})
+			out = append(out, dictOp{op, args, nums, b[start:i], b[start : i+size]})
 			i += size
-			start, args = i, nil
+			start, args, nums = i, nil, nil
+			continue
 		case c == 28:
 			args, i = append(args, i16(b, i+1)), i+3
 		case c == 29:
 			args, i = append(args, int(int32(u32(b, i+1)))), i+5
 		case c == 30:
-			for i++; b[i]>>4 != 15 && b[i]&15 != 15; i++ {
+			var s string
+			for done := false; !done; {
+				i++
+				for _, n := range []byte{b[i] >> 4, b[i] & 15} {
+					if done = done || n == 15; !done {
+						s += []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "E", "E-", "?", "-"}[n]
+					}
+				}
+			}
+			v, err := strconv.ParseFloat(s, 64)
+			if err != nil {
+				panic(err)
 			}
 			args, i = append(args, 0), i+1
+			nums = append(nums, v)
+			continue
 		case c <= 246:
 			args, i = append(args, c-139), i+1
 		case c <= 250:
@@ -63,6 +80,7 @@ func parseDict(b []byte) []dictOp {
 		default:
 			args, i = append(args, -(c-251)*256-int(b[i+1])-108), i+2
 		}
+		nums = append(nums, float64(args[len(args)-1]))
 	}
 	return out
 }
@@ -277,7 +295,6 @@ func callsOrReturns(code []byte) bool {
 func checkCFFSubset(t testing.TB, f *font.Font, orig, sub []byte, want []int) testCFF {
 	t.Helper()
 	src := parseCFF(tablesOf(orig)["CFF "])
-	cid := dictGet(src.top, 1230) != nil
 
 	if !bytes.Equal(sub[:4], []byte{1, 0, 4, 4}) {
 		t.Fatalf("header % x", sub[:4])
@@ -314,12 +331,19 @@ func checkCFFSubset(t testing.TB, f *font.Font, orig, sub []byte, want []int) te
 
 	top := parseDict(tops[0])
 	ops := []int{1230}
-	for _, op := range []int{5, 1207} {
-		if src := dictGet(src.top, op); src != nil {
-			ops = append(ops, op)
-			if got := dictGet(top, op); got == nil || !bytes.Equal(got.operands, src.operands) {
-				t.Errorf("Top DICT operator %d differs from the font's", op)
-			}
+	if src := dictGet(src.top, 5); src != nil {
+		ops = append(ops, 5)
+		if got := dictGet(top, 5); got == nil || !bytes.Equal(got.operands, src.operands) {
+			t.Errorf("FontBBox differs from the font's")
+		}
+	}
+	// A matrix of the font's units per em, which a bare CFF of 1000 needs
+	// not say.
+	if upem := f.UnitsPerEm(); upem != 1000 {
+		ops = append(ops, 1207)
+		s := 1 / float64(upem)
+		if got := dictGet(top, 1207); got == nil || !slices.Equal(got.nums, []float64{s, 0, 0, s, 0, 0}) {
+			t.Errorf("FontMatrix %v, want 1/%d", got, upem)
 		}
 	}
 	ops = append(ops, 1234, 15, 1237, 17, 1236)
@@ -421,12 +445,6 @@ func checkCFFSubset(t testing.TB, f *font.Font, orig, sub []byte, want []int) te
 	for i, d := range dicts {
 		fd, from := parseDict(d), src.fds[used[i]]
 		wantOps := []int{18}
-		if m := dictGet(from.dict, 1207); cid && m != nil {
-			wantOps = []int{1207, 18}
-			if got := dictGet(fd, 1207); got == nil || !bytes.Equal(got.operands, m.operands) {
-				t.Errorf("font DICT %d: FontMatrix differs from the font's", i)
-			}
-		}
 		gotOps := make([]int, len(fd))
 		for j, e := range fd {
 			gotOps[j] = e.op
@@ -658,20 +676,33 @@ func TestCFFMeasures(t *testing.T) {
 	}
 }
 
-// putIndex builds an INDEX with offsets of two bytes.
+// putIndex builds an INDEX with offsets of two bytes, or of four when the
+// items are too long for those.
 func putIndex(items ...[]byte) []byte {
 	b := binary.BigEndian.AppendUint16(nil, uint16(len(items)))
 	if len(items) == 0 {
 		return b
 	}
-	b = append(b, 2)
+	data := bytes.Join(items, nil)
+	size := 2
+	if len(data) >= 0xFFFF {
+		size = 4
+	}
+	b = append(b, byte(size))
+	offset := func(v int) {
+		if size == 4 {
+			b = binary.BigEndian.AppendUint32(b, uint32(v))
+		} else {
+			b = binary.BigEndian.AppendUint16(b, uint16(v))
+		}
+	}
 	at := 1
 	for _, item := range items {
-		b = binary.BigEndian.AppendUint16(b, uint16(at))
+		offset(at)
 		at += len(item)
 	}
-	b = binary.BigEndian.AppendUint16(b, uint16(at))
-	return append(b, bytes.Join(items, nil)...)
+	offset(at)
+	return append(b, data...)
 }
 
 // TestSubsetCFFSeac refuses the old way of building an accented character, in

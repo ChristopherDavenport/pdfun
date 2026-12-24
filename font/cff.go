@@ -3,8 +3,9 @@ package font
 import (
 	"errors"
 	"fmt"
-	"slices"
+	"math"
 	"sort"
+	"strconv"
 )
 
 // This file reads the CFF table of an OpenType font with CFF outlines, as
@@ -19,6 +20,7 @@ const (
 	opCharStrings    = 17
 	opPrivate        = 18
 	opSubrs          = 19
+	opPaintType      = 12<<8 | 5
 	opCharstringType = 12<<8 | 6
 	opFontMatrix     = 12<<8 | 7
 	opROS            = 12<<8 | 30
@@ -37,6 +39,8 @@ const (
 	// hundred bytes; the limit keeps a file whose font DICTs all claim one
 	// long one from being copied for each.
 	maxPrivateLen = 1 << 16
+	// maxRealLen is the most characters a real number of a DICT may have.
+	maxRealLen = 64
 )
 
 // cffTable is what a subset needs of a CFF table, as slices of it.
@@ -48,14 +52,13 @@ type cffTable struct {
 	fds []cffFD
 	// fdSelect is the FDSelect structure of a CID-keyed font, nil for another.
 	fdSelect []byte
-	// bbox and matrix are the operands of the Top DICT's FontBBox and
-	// FontMatrix, nil for those it does not have.
-	bbox, matrix []byte
+	// bbox is the operands of the Top DICT's FontBBox, nil without one.
+	bbox []byte
 }
 
 // cffFD is one font DICT with its Private DICT.
 type cffFD struct {
-	matrix  []byte   // the operands of its FontMatrix, nil without one
+	matrix  *matrix  // its FontMatrix, nil without one
 	private []byte   // the Private DICT without its Subrs operator
 	subrs   cffIndex // the local subroutines
 }
@@ -123,11 +126,46 @@ func readIndex(b []byte, at int) (cffIndex, int, error) {
 	return x, end, nil
 }
 
-// cffNum is an operand of a DICT: an integer, or a real, whose value nothing
-// here asks for.
+// cffNum is an operand of a DICT: an integer or a real.
 type cffNum struct {
-	n    int
+	n    int     // the integer
+	v    float64 // the real
 	real bool
+}
+
+func (a cffNum) value() float64 {
+	if a.real {
+		return a.v
+	}
+	return float64(a.n)
+}
+
+// realNibbles are the characters the nibbles of a real stand for; 0xD is
+// reserved and 0xF ends the number.
+var realNibbles = [16]string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "E", "E-", "", "-", ""}
+
+// readReal reads the real number that b starts with, after its first byte,
+// and returns it and the number of bytes it takes.
+func readReal(b []byte) (float64, int, error) {
+	var s []byte
+	for i, c := range b {
+		for _, nibble := range [2]byte{c >> 4, c & 0xF} {
+			switch nibble {
+			case 0xD:
+				return 0, 0, errors.New("DICT with a real of the reserved nibble 0xD")
+			case 0xF:
+				v, err := strconv.ParseFloat(string(s), 64)
+				if err != nil {
+					return 0, 0, fmt.Errorf("DICT with the malformed real %q", s)
+				}
+				return v, i + 1, nil
+			}
+			if s = append(s, realNibbles[nibble]...); len(s) > maxRealLen {
+				return 0, 0, fmt.Errorf("DICT with a real of more than %d characters", maxRealLen)
+			}
+		}
+	}
+	return 0, 0, errors.New("DICT cut short")
 }
 
 // readDict calls visit with each operator of the DICT b, its operands, the
@@ -157,16 +195,11 @@ func readDict(b []byte, visit func(op int, args []cffNum, operands, entry []byte
 		case c == 29:
 			size, num.n = 5, int(int32(be32(b, i+1)))
 		case c == 30: // a real, in nibbles that end with 0xF
-			num.real = true
-			for ; ; size++ {
-				if i+size >= len(b) {
-					return errors.New("DICT cut short")
-				}
-				if d := b[i+size]; d>>4 == 0xF || d&0xF == 0xF {
-					break
-				}
+			v, n, err := readReal(b[i+1:])
+			if err != nil {
+				return err
 			}
-			size++
+			size, num.v, num.real = 1+n, v, true
 		case c >= 32 && c <= 246:
 			num.n = int(c) - 139
 		case c >= 247 && c <= 254:
@@ -212,15 +245,96 @@ func ints(args []cffNum, n int) ([]int, error) {
 	return out, nil
 }
 
-// cffTop is what the Top DICT says of where the rest lies.
+// matrix is a FontMatrix, which takes glyph units to text space.
+type matrix [6]float64
+
+// readMatrix reads the operands of a FontMatrix operator.
+func readMatrix(args []cffNum) (*matrix, error) {
+	if len(args) != len(matrix{}) {
+		return nil, fmt.Errorf("FontMatrix of %d numbers", len(args))
+	}
+	var m matrix
+	for i, a := range args {
+		m[i] = a.value()
+	}
+	return &m, nil
+}
+
+// scale returns by how much m scales, and refuses a matrix that does anything
+// else. To within a thousandth of the scale, it has no slant and no offset
+// and is the same in both directions.
+func (m *matrix) scale() (float64, error) {
+	s := m[0]
+	none := func(v float64) bool { return math.Abs(v) <= 1e-3*s }
+	what := ""
+	switch {
+	case !(s > 0 && m[3] > 0):
+		what = "mirrors or flattens"
+	case !none(m[1]) || !none(m[2]):
+		what = "slants"
+	case !none(m[4]) || !none(m[5]):
+		what = "moves the glyphs"
+	case !none(m[3] - s):
+		what = "stretches"
+	default:
+		return s, nil
+	}
+	return 0, fmt.Errorf("font matrix that %s: %w", what, ErrUnsupported)
+}
+
+// scaleName writes a scale as fonts think of it.
+func scaleName(s float64) string {
+	if r := math.Round(1 / s); r > 1 && math.Abs(1/s-r) < 1e-6*r {
+		return fmt.Sprintf("1/%.0f", r)
+	}
+	return fmt.Sprintf("%.6g", s)
+}
+
+// checkScale checks that the Top DICT's matrix and a font DICT's, either of
+// which may be nil, draw glyphs at the size the units per em say: one of them
+// is 1/upem, or with both their product is, or each is (which FreeType reads
+// as one), to within a hundredth. A font without either is taken at its word.
+//
+// OpenType readers go by the units per em, and a subset is given a matrix
+// that says the same; a font whose own matrices say otherwise would not look
+// as it does elsewhere.
+func checkScale(top, fd *matrix, upem int) error {
+	var scales []float64
+	for _, m := range []*matrix{top, fd} {
+		if m == nil {
+			continue
+		}
+		s, err := m.scale()
+		if err != nil {
+			return err
+		}
+		scales = append(scales, s)
+	}
+	is := func(s float64) bool { return math.Abs(s*float64(upem)-1) <= 0.01 }
+	switch {
+	case len(scales) == 0:
+		return nil
+	case len(scales) == 1 && is(scales[0]):
+		return nil
+	case len(scales) == 1:
+		return fmt.Errorf("font matrix of %s in a font of %d units per em: %w", scaleName(scales[0]), upem, ErrUnsupported)
+	case is(scales[0]*scales[1]) || is(scales[0]) && is(scales[1]):
+		return nil
+	}
+	return fmt.Errorf("font matrices of %s and %s in a font of %d units per em: %w", scaleName(scales[0]), scaleName(scales[1]), upem, ErrUnsupported)
+}
+
+// cffTop is what the Top DICT says.
 type cffTop struct {
 	charStrings, fdArray, fdSelect int // offsets, 0 when not given
 	private                        []int
+	matrix                         *matrix
 	cid                            bool
 }
 
-// readCFF reads the CFF table b of a font of numGlyphs glyphs.
-func readCFF(b []byte, numGlyphs int) (*cffTable, error) {
+// readCFF reads the CFF table b of a font of numGlyphs glyphs and upem units
+// per em.
+func readCFF(b []byte, numGlyphs, upem int) (*cffTable, error) {
 	if len(b) < 4 {
 		return nil, errors.New("table too short")
 	}
@@ -270,13 +384,18 @@ func readCFF(b []byte, numGlyphs int) (*cffTable, error) {
 			return nil, err
 		}
 		c.fds = []cffFD{fd}
-		return c, nil
+		return c, checkScale(top.matrix, nil, upem)
 	}
 	if top.fdArray <= 0 || top.fdSelect <= 0 {
 		return nil, errors.New("CID-keyed font without FDArray or FDSelect")
 	}
 	if err := c.readFDArray(b, top.fdArray); err != nil {
 		return nil, err
+	}
+	for i, fd := range c.fds {
+		if err := checkScale(top.matrix, fd.matrix, upem); err != nil {
+			return nil, fmt.Errorf("font DICT %d: %w", i, err)
+		}
 	}
 	if err := c.readFDSelect(b, top.fdSelect, numGlyphs); err != nil {
 		return nil, fmt.Errorf("FDSelect: %w", err)
@@ -291,7 +410,7 @@ func (c *cffTable) readTop(b []byte) (cffTop, error) {
 		var n []int
 		var err error
 		switch op {
-		case opCharStrings, opFDArray, opFDSelect, opCharstringType:
+		case opCharStrings, opFDArray, opFDSelect, opCharstringType, opPaintType:
 			if n, err = ints(args, 1); err != nil {
 				return err
 			}
@@ -307,6 +426,10 @@ func (c *cffTable) readTop(b []byte) (cffTop, error) {
 			if n[0] != 2 {
 				return fmt.Errorf("charstrings of type %d: %w", n[0], ErrUnsupported)
 			}
+		case opPaintType:
+			if n[0] != 0 {
+				return fmt.Errorf("stroked glyphs (PaintType %d): %w", n[0], ErrUnsupported)
+			}
 		case opPrivate:
 			top.private, err = ints(args, 2)
 		case opROS:
@@ -317,10 +440,7 @@ func (c *cffTable) readTop(b []byte) (cffTop, error) {
 			}
 			c.bbox = operands
 		case opFontMatrix:
-			if len(args) != 6 {
-				return fmt.Errorf("FontMatrix of %d numbers", len(args))
-			}
-			c.matrix = operands
+			top.matrix, err = readMatrix(args)
 		}
 		return err
 	})
@@ -382,16 +502,13 @@ func (c *cffTable) readFDArray(b []byte, at int) error {
 	for i := range c.fds {
 		fd := &c.fds[i]
 		var private []int
-		err := readDict(dicts.item(i), func(op int, args []cffNum, operands, _ []byte) error {
+		err := readDict(dicts.item(i), func(op int, args []cffNum, _, _ []byte) error {
 			var err error
 			switch op {
 			case opPrivate:
 				private, err = ints(args, 2)
 			case opFontMatrix:
-				if len(args) != 6 {
-					return fmt.Errorf("FontMatrix of %d numbers", len(args))
-				}
-				fd.matrix = slices.Clip(operands)
+				fd.matrix, err = readMatrix(args)
 			}
 			return err
 		})

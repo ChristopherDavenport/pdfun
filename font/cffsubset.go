@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strconv"
 )
 
 // This file writes the subset of a font with CFF outlines: a CID-keyed CFF of
@@ -55,6 +56,10 @@ const (
 	maxCharString = 1<<16 - 1
 	maxGlyphRead  = 1 << 18 // bytes walked for one glyph, calls and returns included
 	maxSubsetRead = 1 << 27 // and for all the glyphs of a subset
+	// maxSubsetSize is the most the charstrings of a subset may take, flat.
+	// Those of every glyph of Noto Sans CJK take 17 MB; without a limit a
+	// small file whose glyphs call long subroutines makes a huge one.
+	maxSubsetSize = 32 << 20
 )
 
 // firstSID is the number of the first string of the String INDEX; those below
@@ -105,6 +110,9 @@ func (f *flattener) write(b ...byte) error {
 	if len(f.out)-f.start > maxCharString {
 		return fmt.Errorf("charstring longer than %d bytes without its subroutines", maxCharString)
 	}
+	if len(f.out) > maxSubsetSize {
+		return fmt.Errorf("the charstrings of the subset are longer than %d MB", maxSubsetSize>>20)
+	}
 	return nil
 }
 
@@ -116,7 +124,7 @@ func (f *flattener) walked(n int) error {
 		return errors.New("charstring whose subroutines take too long")
 	}
 	if f.total > maxSubsetRead {
-		return errors.New("the charstrings of the subset are too long")
+		return errors.New("the charstrings of the subset take too long")
 	}
 	return nil
 }
@@ -199,6 +207,9 @@ func (f *flattener) run(code []byte, depth int) (ended bool, err error) {
 		case csRmoveto, csHmoveto, csVmoveto, csRlineto, csHlineto, csVlineto, csRrcurveto,
 			csRcurveline, csRlinecurve, csVvcurveto, csHhcurveto, csVhcurveto, csHvcurveto:
 		case 12:
+			if token[1] == 0 {
+				continue // dotsection, of Type 1 fonts, which does nothing
+			}
 			if token[1] >= 34 && token[1] <= 37 { // the flex operators
 				break
 			}
@@ -215,9 +226,7 @@ func (f *flattener) run(code []byte, depth int) (ended bool, err error) {
 			return false, err
 		}
 	}
-	if depth > 0 {
-		return false, errors.New("subroutine without return")
-	}
+	// A subroutine that just ends returns there, as FreeType has it.
 	return false, nil
 }
 
@@ -381,8 +390,13 @@ func (f *Font) subsetCFF(glyphs []uint16) ([]byte, error) {
 		if f.cff.bbox != nil {
 			d = appendOp(append(d, f.cff.bbox...), opFontBBox)
 		}
-		if f.cff.matrix != nil {
-			d = appendOp(append(d, f.cff.matrix...), opFontMatrix)
+		// A bare CFF is taken to have 1000 units per em; an OpenType file
+		// says in its head table.
+		if f.unitsPerEm != 1000 {
+			scale := appendReal(nil, 1/float64(f.unitsPerEm))
+			d = appendInt(appendInt(append(d, scale...), 0), 0)
+			d = appendInt(appendInt(append(d, scale...), 0), 0)
+			d = appendOp(d, opFontMatrix)
 		}
 		d = appendOp(appendInt(d, gids[len(gids)-1]+1), opCIDCount)
 		d = appendOp(appendOffset(d, charsetAt), opCharset)
@@ -395,14 +409,9 @@ func (f *Font) subsetCFF(glyphs []uint16) ([]byte, error) {
 	fdArray := func(privateAt int) []byte {
 		dicts := make([][]byte, len(fds))
 		for i, n := range fds {
-			fd := &f.cff.fds[n]
-			var d []byte
-			if fd.matrix != nil {
-				d = appendOp(append(d, fd.matrix...), opFontMatrix)
-			}
-			d = appendOp(appendOffset(appendOffset(d, len(fd.private)), privateAt), opPrivate)
-			dicts[i] = d
-			privateAt += len(fd.private)
+			size := len(f.cff.fds[n].private)
+			dicts[i] = appendOp(appendOffset(appendOffset(nil, size), privateAt), opPrivate)
+			privateAt += size
 		}
 		return appendIndex(nil, dicts)
 	}
@@ -475,6 +484,29 @@ func appendInt(b []byte, v int) []byte {
 		return append(b, 28, byte(v>>8), byte(v))
 	}
 	return appendOffset(b, v)
+}
+
+// appendReal appends a DICT operand, a positive real, as the shortest decimal
+// that reads back as v.
+func appendReal(b []byte, v float64) []byte {
+	var nibbles []byte
+	for _, c := range strconv.FormatFloat(v, 'f', -1, 64) {
+		if c == '.' {
+			nibbles = append(nibbles, 0xA)
+		} else {
+			nibbles = append(nibbles, byte(c-'0'))
+		}
+	}
+	// 0xF ends the number, and fills the last byte.
+	nibbles = append(nibbles, 0xF)
+	if len(nibbles)%2 != 0 {
+		nibbles = append(nibbles, 0xF)
+	}
+	b = append(b, 30)
+	for i := 0; i < len(nibbles); i += 2 {
+		b = append(b, nibbles[i]<<4|nibbles[i+1])
+	}
+	return b
 }
 
 // appendOffset appends a DICT operand of five bytes.

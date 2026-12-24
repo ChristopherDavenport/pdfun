@@ -24,7 +24,8 @@ import (
 // a bare CFF font, to embed as /FontFile3 of /Subtype /CIDFontType0C in a
 // CIDFontType0. It is CID-keyed, whether the font is or not, the CID of each
 // glyph its number in the font, and holds these glyphs only, without
-// subroutines. For a font whose licence forbids subsetting it holds every
+// subroutines. Its FontMatrix scales by 1/[Font.UnitsPerEm] each way, and is
+// left out when that is 1/1000. For a font whose licence forbids subsetting it holds every
 // glyph of the font, so written. A glyph built the old way of an accented
 // character (endchar as seac) is refused with [ErrUnsupported].
 func (f *Font) Subset(glyphs []uint16) ([]byte, error) {

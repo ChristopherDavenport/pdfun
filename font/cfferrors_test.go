@@ -151,8 +151,8 @@ func TestParseDamagedCFF(t *testing.T) {
 		{"FDSelect beyond the table", dictOf(keyed(), off(1<<20), raw(12, 37)), "FDSelect: beyond"},
 		{"empty FDArray", with(keyed(), func(s *cffSpec) { s.fds = [][][]byte{} }), "0 font DICTs"},
 		{"257 font DICTs", with(keyed(), func(s *cffSpec) { s.fds = make([][][]byte, 257) }), "257 font DICTs"},
-		{"font DICT FontMatrix", with(keyed(), func(s *cffSpec) { s.fdAfter = cs(1, raw(12, 7)) }), "font DICT 0: FontMatrix"},
-		{"font DICT Private", with(keyed(), func(s *cffSpec) { s.fdAfter = cs(off(5), off(1<<20), raw(18)) }), "font DICT 0: Private"},
+		{"font DICT FontMatrix", with(keyed(), func(s *cffSpec) { s.fdAfter = [][]byte{cs(1, raw(12, 7))} }), "font DICT 0: FontMatrix"},
+		{"font DICT Private", with(keyed(), func(s *cffSpec) { s.fdAfter = [][]byte{cs(off(5), off(1<<20), raw(18))} }), "font DICT 0: Private"},
 		{"FDSelect format 1", with(keyed(), func(s *cffSpec) { s.fdSelect = []byte{1, 0, 0, 0} }), "format 1"},
 		{"FDSelect format 0 short", tableWith(cffSpec{chars: plain().chars, fds: keyed().fds, after: nil, fdSelect: []byte{0}}, func(b []byte) []byte {
 			return b[:bytes.LastIndexByte(b, 0)]

@@ -28,10 +28,15 @@ import (
 	"sync"
 )
 
-// ErrUnsupported is returned, wrapped, for a font file this package does not
-// read: CFF2 outlines (variable OpenType fonts), charstrings of another type
-// than 2, font collections (.ttc), WOFF and WOFF2; and by Subset for a glyph
-// of a CFF font built the old way of an accented character (endchar as seac).
+// ErrUnsupported is returned, wrapped, for a font this package does not
+// read. Parse returns it for font collections (.ttc), WOFF and WOFF2; for
+// CFF2 outlines (variable OpenType fonts) and an OpenType file without a CFF
+// table; and for a CFF table with charstrings of another type than 2, with
+// stroked glyphs (a PaintType other than 0), or with a FontMatrix that does
+// anything but scale the glyphs by the font's units per em: one that slants,
+// stretches, mirrors or moves them, or gives another size. Subset returns it
+// for a glyph of a CFF font built the old way of an accented character
+// (endchar as seac).
 var ErrUnsupported = errors.New("font format not supported")
 
 // ErrNotEmbeddable is returned by Parse, wrapped, for a font whose licence
@@ -125,7 +130,7 @@ func chooseCFF(version uint32, d directory) (bool, error) {
 
 // readCFFOutlines reads the CFF table.
 func (f *Font) readCFFOutlines(d directory) error {
-	c, err := readCFF(d["CFF "], f.numGlyphs)
+	c, err := readCFF(d["CFF "], f.numGlyphs, f.unitsPerEm)
 	if err != nil {
 		return fmt.Errorf("font: CFF: %w", err)
 	}
