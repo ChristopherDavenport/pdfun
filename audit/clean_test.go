@@ -2,6 +2,7 @@ package audit
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/christopherdavenport/pdfun/internal/draw"
@@ -37,67 +38,69 @@ func TestJoinerAfterVirama(t *testing.T) {
 	}
 }
 
-func TestIsolateNumbers(t *testing.T) {
-	// {} stands for an isolate's marks around a number.
-	const name = "محمد "
-	for _, tt := range []struct{ in, want string }{
-		{"2026-12-24", "{2026-12-24}"},
-		{"2026‐05‐04 2026–05", "{2026‐05‐04} {2026–05}"},
-		{"24/12/2026.", "{24/12/2026}."},
-		{"10:12, 10:12:30 10:12Z", "{10:12}, {10:12:30} {10:12Z}"},
-		{"2026-12-24 10:12", "{2026-12-24} {10:12}"},
-		{"192.0.2.17 v1.2.3", "{192.0.2.17} {v1.2.3}"},
-		{"1,234.56 -1,5 −2.5 +3.5", "{1,234.56} {-1,5} {−2.5} {+3.5}"},
-		{"(2026-A-17) INV-2026-001", "({2026-A-17}) {INV-2026-001}"},
-		{"+971 50 123 4567", "{+971 50 123 4567}"},
-		{"00971 50 123 4567", "{00971 50 123 4567}"},
-		{"+44 (0)20 7946-0000 x", "{+44 (0)20 7946-0000} x"},
-		{"(+1 555 123) +97150123456", "({+1 555 123}) {+97150123456}"},
-		{"+971.50.123", "{+971.50.123}"},
-		// A telephone number ends before another number, and at the digits
-		// one can have.
-		{"+971 50 123 4567 10:12", "{+971 50 123 4567} {10:12}"},
-		{"+971 50 123 4567 2026-12-24", "{+971 50 123 4567} {2026-12-24}"},
-		{"+971 50  123 456", "{+971 50}  123 456"},
-		// The letters of the line are no part of a number.
-		{"و2026-12-24", "و{2026-12-24}"},
-		// Single numbers, words and Arabic-Indic digits are left alone.
-		{"2026 12 A-17 e.g. 5. +5 -5 007 1 000", "2026 12 A-17 e.g. 5. +5 -5 007 1 000"},
-		{"٢٠٢٦-١٢-٢٤ ۱۴۰۳/۰۵", "٢٠٢٦-١٢-٢٤ ۱۴۰۳/۰۵"},
-		{"1- 2 3 -4 5--6", "1- 2 3 -4 5--6"},
-		{"+5 -5 +1 - 555 1234", "+5 -5 +1 - 555 1234"},
+// marked puts the marks of isolates for the brackets that stand for them:
+// {left to right} and <right to left>.
+var marked = strings.NewReplacer("{", string(lri), "}", string(pdi), "<", string(rli), ">", string(pdi))
+
+func TestOrdered(t *testing.T) {
+	for _, tt := range []struct{ name, in, want string }{
+		{"no right-to-left text", "Ada 2026-12-24", "Ada 2026-12-24"},
+		{"a name", "Signed by אב 3 times", "Signed by <אב> 3 times"},
+		{"names and dates", "x אב 2026-12-24, גד 2026-12-25", "x <אב> 2026-12-24, <גד> 2026-12-25"},
+		{"a clause", "Reason: אב 9 גד 12", "Reason: <אב 9 גד> 12"},
+		{"an arrow", "x אב → גד", "x <אב> → <גד>"},
+		{"brackets of the name", "x (אב גד), y", "x <(אב גד)>, y"},
+		{"brackets of the line", "x (אב y)", "x (<אב> y)"},
+		{"a file name", "x-אב-3.pdf", "x-<אב>-3.pdf"},
+		{"Arabic-Indic digits", "x ٢٠٢٦/١٢ y", "x <٢٠٢٦/١٢> y"},
+		{"a mark at the end", "x אבּ y", "x <אבּ> y"},
+
+		{"date and time", "אב 2026-12-24 10:12 UTC", "אב {2026-12-24 10:12 UTC}"},
+		{"sentence", "אב Windows 11. גד", "אב {Windows 11}. גד"},
+		{"a range", "אב 10:12 AM - 11:30 AM", "אב {10:12 AM} - {11:30 AM}"},
+		{"a dash of words", "אב Boeing 747 - 800", "אב {Boeing 747 - 800}"},
+		{"bracketed", "אב (555) 123-4567 (גד)", "אב {(555) 123-4567} (גד)"},
+		{"bracket of the line", "אב (גד 12)", "אב (גד {12})"},
+		{"quoted", "אב \"Acme 5\", \"גד 7\"", "אב {\"Acme 5\"}, \"גד {7}\""},
+		{"addresses", "אב 2001:db8:: גד ::1", "אב {2001:db8::} גד {::1}"},
+		{"stuck to a letter", "ב2026-12-24, ב$5 ב-5%", "ב{2026-12-24}, ב{$5} ב-{5%}"},
+		{"a file name in it", "אב 2026-05-גד.pdf", "אב {2026-05}-גד.pdf"},
+		{"a left-to-right file name in it", "אב x-גד-3.pdf", "אב {x-<גד>-3.pdf}"},
 	} {
-		want := ""
-		for _, r := range name + tt.want {
-			switch r {
-			case '{':
-				want += string(lri)
-			case '}':
-				want += string(pdi)
-			default:
-				want += string(r)
+		t.Run(tt.name, func(t *testing.T) {
+			if got, want := ordered(tt.in, direction(tt.in)), marked.Replace(tt.want); got != want {
+				t.Errorf("ordered(%+q) = %+q, want %+q", tt.in, got, want)
 			}
-		}
-		if got := isolateNumbers(name + tt.in); got != want {
-			t.Errorf("isolateNumbers(%+q) = %+q, want %+q", name+tt.in, got, want)
-		}
-		if got := isolateNumbers("Ada " + tt.in); !draw.HasRightToLeft(tt.in) && got != "Ada "+tt.in {
-			t.Errorf("a line without right-to-left characters: %+q", got)
-		}
+		})
 	}
 }
 
-func TestPaired(t *testing.T) {
-	for _, tt := range []struct{ in, want string }{
-		{"a", "a"},
-		{"\u2066+971 50", "\u2066+971 50\u2069"},
-		{"123 4567\u2069 b", "\u2066123 4567\u2069 b"},
-		{"\u2069 a \u2066", " a "},
-		{"1\u2069 \u20662", "\u20661\u2069 \u20662\u2069"},
-		{"\u2066", ""},
+func TestSettle(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		in   []string // the pieces of one paragraph
+		want []string
+	}{
+		{"nothing to do", []string{"א"}, []string{"א"}},
+		{"a broken isolate", []string{"א {+971 50", "123", "45} ב"}, []string{"א {+971 50}", "{123}", "{45} ב"}},
+		{"nested", []string{"א {x-<ב", "ג>-3} ד"}, []string{"א {x-<ב>}", "{<ג>-3} ד"}},
+		{"empty at the ends", []string{"א {", "12", "} ב"}, []string{"א ", "{12}", " ב"}},
 	} {
-		if got := paired(tt.in); got != tt.want {
-			t.Errorf("paired(%+q) = %+q, want %+q", tt.in, got, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			var open []rune
+			for i, piece := range tt.in {
+				var got string
+				got, open = settle(marked.Replace(piece), draw.RightToLeft, open)
+				if want := marked.Replace(tt.want[i]); got != want {
+					t.Errorf("piece %d: %+q, want %+q", i, got, want)
+				}
+			}
+			if len(open) != 0 {
+				t.Errorf("left open: %+q", open)
+			}
+		})
+	}
+	if got, _ := settle(marked.Replace("a {b} c"), draw.LeftToRight, nil); got != "a b c" {
+		t.Errorf("a line without right-to-left characters: %+q", got)
 	}
 }

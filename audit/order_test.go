@@ -9,9 +9,9 @@ import (
 	"unicode"
 
 	"github.com/christopherdavenport/pdfun/audit"
-	"github.com/christopherdavenport/pdfun/internal/draw"
 	"github.com/christopherdavenport/pdfun/internal/testfonts"
 	"github.com/christopherdavenport/pdfun/internal/xref"
+	"github.com/christopherdavenport/pdfun/stamp"
 )
 
 // beside returns the line that stands beside the line of the label, on its
@@ -26,6 +26,16 @@ func beside(t testing.TB, read []shownText, label string) shownText {
 	}
 	t.Fatalf("nothing beside %q", label)
 	return shownText{}
+}
+
+// unisolated returns a mark's line without the marks of isolates.
+func unisolated(line string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 0x2066 && r <= 0x2069 {
+			return -1
+		}
+		return r
+	}, line)
 }
 
 // noIsolates checks that what is copied from a file holds no mark of an
@@ -55,14 +65,8 @@ func TestNumbersKeepTheirOrder(t *testing.T) {
 	for _, n := range numbers {
 		for _, l := range lines {
 			value := fmt.Sprintf(l, n)
-			// Two numbers, as a date and a time, follow each other as the
-			// line runs.
-			shows := n
-			if date, clock, two := strings.Cut(n, " "); two && !strings.HasPrefix(n, "+") && draw.FirstStrong(value, draw.LeftToRight) == draw.RightToLeft {
-				shows = clock + " " + date
-			}
 			r.Facts = append(r.Facts, audit.Fact{Label: fmt.Sprintf("f%03d", len(want)), Value: value})
-			want = append(want, shows)
+			want = append(want, n)
 		}
 	}
 	for _, rtl := range []bool{false, true} {
@@ -82,6 +86,102 @@ func TestNumbersKeepTheirOrder(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestLinesReadAsWritten: what a reader sees from the left. The names are
+// single Hebrew letters, which look the same from both sides.
+func TestLinesReadAsWritten(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		// English lines.
+		{"Viewed by א 3 times", "Viewed by א 3 times"},
+		{"Signed by א 5th today", "Signed by א 5th today"},
+		{"Certificate of א 3f2a9c0b7d", "Certificate of א 3f2a9c0b7d"},
+		{"Call א (555) 123-4567 now", "Call א (555) 123-4567 now"},
+		{"Sent to א 2026-05-04, ב 2026-05-05", "Sent to א 2026-05-04, ב 2026-05-05"},
+		{"Moved from א → ב", "Moved from א → ב"},
+		{"File x-א-3.pdf 12 kB", "File x-א-3.pdf 12 kB"},
+		// Hebrew ones, read from the right.
+		{"א http://192.168.1.1:8080/x ב", "ב http://192.168.1.1:8080/x א"},
+		{"א https://example.com/2026/05/04/r.pdf", "https://example.com/2026/05/04/r.pdf א"},
+		{"א https://example.com/", "https://example.com/ א"},
+		{"א 2001:db8::1", "2001:db8::1 א"},
+		{"א ::1 ב", "ב ::1 א"},
+		{"א $1,234.56", "$1,234.56 א"},
+		{"א 3.5%", "3.5% א"},
+		{"א -5 ב", "ב -5 א"},
+		{"א 4.docx", "4.docx א"},
+		{"א 123.ali@example.com", "123.ali@example.com א"},
+		{"א 12:AB:CD", "12:AB:CD א"},
+		{"א 0170 1234567", "0170 1234567 א"},
+		{"א 06 12 34 56 78", "06 12 34 56 78 א"},
+		{"א 2026-05-04 10:12 UTC", "2026-05-04 10:12 UTC א"},
+		{"א Windows 11 ב", "ב Windows 11 א"},
+		{"א 2026-05-04 - 2026-05-06", "2026-05-06 - 2026-05-04 א"},
+		{"א Ada → Bob", "Ada → Bob א"},
+	} {
+		opts := scriptOptions(t)
+		for _, rtl := range []bool{false, true} {
+			opts.RightToLeft = rtl
+			r := audit.Record{Facts: []audit.Fact{{Label: "label", Value: tt.in}}}
+			layout(t, r, opts)
+			out, err := audit.Create(r, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := beside(t, shownTexts(t, out), "label").reads()[0]; got != tt.want {
+				t.Errorf("%+q shows %+q, want %+q", tt.in, got, tt.want)
+			}
+		}
+	}
+}
+
+// TestSentences: what an event and a status say runs as the layout does, also
+// when it starts with a name that does not; a name and a value run as they do
+// themselves.
+func TestSentences(t *testing.T) {
+	const english, hebrew = "א delegated to Ada", "Ada אב גד"
+	r := audit.Record{
+		Facts:   []audit.Fact{{Label: "english", Value: english}, {Label: "hebrew", Value: hebrew}},
+		Signers: []audit.Signer{{Name: "s", Status: "א declined"}},
+		Events:  []audit.Event{{What: english, Details: []string{"א viewed 2 pages"}}, {What: "Ada א"}, {What: "א ב"}, {What: "Ada Bob"}},
+	}
+	directions := func(rtl bool) map[string]stamp.Direction {
+		opts := scriptOptions(t)
+		opts.RightToLeft = rtl
+		_, marks := layout(t, r, opts)
+		out := map[string]stamp.Direction{}
+		for _, m := range marks {
+			if m.Text == nil {
+				continue
+			}
+			plain := unisolated(m.Text.Lines[0])
+			if _, twice := out[plain]; twice {
+				plain += ", again" // the event, after the fact
+			}
+			out[plain] = m.Text.Direction
+		}
+		return out
+	}
+	const left, right = stamp.LeftToRight, stamp.RightToLeft
+	for _, tt := range []struct {
+		text     string
+		ltr, rtl stamp.Direction // in each layout
+	}{
+		{english, right, right},
+		{hebrew, left, left},
+		{english + ", again", left, right},
+		{"א declined", left, right},
+		{"א viewed 2 pages", left, right},
+		{"Ada א", left, right},
+		{"א ב", right, right},
+		{"Ada Bob", left, left},
+	} {
+		for rtl, want := range map[bool]stamp.Direction{false: tt.ltr, true: tt.rtl} {
+			if got, ok := directions(rtl)[tt.text]; !ok || got != want {
+				t.Errorf("%+q, layout right to left %v: direction %v, %v; want %v", tt.text, rtl, got, ok, want)
+			}
+		}
 	}
 }
 

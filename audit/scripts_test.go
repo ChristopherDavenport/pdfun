@@ -430,7 +430,7 @@ func TestJoiners(t *testing.T) {
 			i := slices.Index(lines, "Notes")
 			got := ""
 			if i >= 0 {
-				got = strings.Join(lines[i+1:len(lines)-1], "|")
+				got = unisolated(strings.Join(lines[i+1:len(lines)-1], "|"))
 			}
 			if got != tt.want {
 				t.Errorf("%+q shows %+q, want %+q", tt.in, got, tt.want)
@@ -603,7 +603,7 @@ func TestShortenedBetweenGraphemes(t *testing.T) {
 			if i < 0 {
 				t.Fatalf("the footer is not shortened: %q", lines)
 			}
-			cut := []rune(strings.TrimSuffix(lines[i], "…"))
+			cut := []rune(strings.TrimSuffix(unisolated(lines[i]), "…"))
 			whole := []rune(strings.TrimSpace(tt.footer))
 			if len(cut) == 0 || string(whole[:len(cut)]) != string(cut) {
 				t.Fatalf("%+q is not the footer's start", string(cut))

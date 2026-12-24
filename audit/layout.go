@@ -195,7 +195,26 @@ func (s style) with(c color.Color) style {
 }
 
 // wrap returns the lines of src, broken to width; where names src in errors.
+// Each of its paragraphs runs as its first strong character does.
 func (s style) wrap(where string, width float64, src string) ([]draw.Line, error) {
+	return s.wrapped(where, width, src, direction)
+}
+
+// sentence is wrap for the application's own sentences, which may start with
+// the name of someone in another script: a paragraph with a strong character
+// of the layout's direction runs as the layout does.
+func (s style) sentence(where string, width float64, src string) ([]draw.Line, error) {
+	return s.wrapped(where, width, src, func(p string) draw.Direction {
+		for _, r := range p {
+			if draw.FirstStrong(string(r), draw.Auto) == s.base {
+				return s.base
+			}
+		}
+		return direction(p)
+	})
+}
+
+func (s style) wrapped(where string, width float64, src string, direction func(string) draw.Direction) ([]draw.Line, error) {
 	lines, err := clean(src)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
@@ -211,11 +230,11 @@ func (s style) wrap(where string, width float64, src string) ([]draw.Line, error
 	return out, nil
 }
 
-// broken breaks the cleaned paragraph p, set in direction dir, to width. Its
-// numbers are isolated before it is broken, so that the pieces of one that is
-// broken are too.
+// broken breaks the cleaned paragraph p, set in direction dir, to width. What
+// runs against it is isolated before it is broken, so that the pieces of a
+// number that is broken are too.
 func (s style) broken(where string, width float64, dir draw.Direction, p string) ([]draw.Line, error) {
-	marked := isolateNumbers(p)
+	marked := ordered(p, dir)
 	t := s.text(marked)
 	t.Direction = dir
 	out, err := draw.Break(t, width)
@@ -223,26 +242,28 @@ func (s style) broken(where string, width float64, dir draw.Direction, p string)
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	if marked != p {
+		var open []rune
 		for i := range out {
-			out[i].Text = settled(out[i].Text, out[i].Direction)
+			out[i].Text, open = settle(out[i].Text, dir, open)
 		}
 	}
 	return out, nil
 }
 
-// isolate returns p, its numbers isolated, between the marks that keep its
-// order to itself, in the direction of its first strong character: FSI and
-// PDI, or, where an isolated number would hide that character from FSI, the
-// mark of that direction.
+// isolate returns p, ordered, between the marks that keep its order to itself,
+// in the direction of its first strong character: FSI and PDI, or, where an
+// isolate would hide that character from FSI, the mark of that direction.
 func isolate(p string) string {
-	marked, open := isolateNumbers(p), "\u2068" // FSI
-	if marked != p {
-		open = string(lri)
-		if direction(p) == draw.RightToLeft {
-			open = "\u2067" // RLI
-		}
+	dir := direction(p)
+	marked, open := ordered(p, dir), fsi
+	switch {
+	case marked == p:
+	case dir == draw.RightToLeft:
+		open = rli
+	default:
+		open = lri
 	}
-	return open + marked + string(pdi)
+	return string(open) + marked + string(pdi)
 }
 
 // about returns the lines of a signer's role and contact, either of which may
@@ -284,8 +305,8 @@ func (s style) about(where string, width float64, role, contact, separator strin
 // than the widest page holds.
 const maxOneLine = 8192
 
-// line returns src as one line, with its numbers isolated, its direction and
-// its width. All of it must be text the fonts can show.
+// line returns src as one line, ordered, its direction and its width. All of
+// it must be text the fonts can show.
 func (s style) line(where, src string) (string, draw.Direction, float64, error) {
 	lines, err := clean(src)
 	if err != nil {
@@ -293,7 +314,7 @@ func (s style) line(where, src string) (string, draw.Direction, float64, error) 
 	}
 	text := strings.Join(lines, " ")
 	dir := direction(text)
-	text = isolateNumbers(text)
+	text = ordered(text, dir)
 	width, err := s.width(dir, text)
 	if err != nil {
 		return "", 0, 0, fmt.Errorf("%s: %w", where, err)
@@ -331,8 +352,8 @@ func (s style) oneLine(where string, width float64, src string) (string, draw.Di
 	best := ellipsis
 	for lo, hi := 0, len(ends)-1; lo <= hi; {
 		mid := (lo + hi) / 2
-		cut := trimCut(runes[:ends[mid]])
-		if x := settled(cut, dir) + ellipsis; fits(x) {
+		cut, _ := settle(trimCut(runes[:ends[mid]]), dir, nil)
+		if x := cut + ellipsis; fits(x) {
 			best, lo = x, mid+1
 		} else {
 			hi = mid - 1
@@ -343,11 +364,11 @@ func (s style) oneLine(where string, width float64, src string) (string, draw.Di
 
 // trimCut returns the start of a line that is cut off, without what would
 // stand alone before the ellipsis: spaces, a joiner that no virama holds, and
-// the marks of an isolate, which paired puts back where they are needed.
+// the marks of an isolate, which settle puts back where they are needed.
 func trimCut(rs []rune) string {
 	for n := len(rs); n > 0; n-- {
 		r := rs[n-1]
-		if unicode.IsSpace(r) || r == lri || r == pdi || joiner(r) && !(n > 1 && virama(rs[n-2])) {
+		if unicode.IsSpace(r) || opens(r) || r == pdi || joiner(r) && !(n > 1 && virama(rs[n-2])) {
 			rs = rs[:n-1]
 			continue
 		}
@@ -987,7 +1008,7 @@ func (l *layout) card(where string, s Signer) (*block, error) {
 	}
 	rows = append(rows, rowsOf(column(x, width, l.label, lines))...)
 	status := l.body.with(colour)
-	if lines, err = status.wrap(where+", status", width, s.Status); err != nil {
+	if lines, err = status.sentence(where+", status", width, s.Status); err != nil {
 		return nil, err
 	}
 	rows = append(rows, rowsOf(column(x, width, status, lines))...)
@@ -1061,7 +1082,7 @@ func (l *layout) events(r Record) error {
 				return err
 			}
 		}
-		what, err := l.body.wrap(where+", what", eventW, e.What)
+		what, err := l.body.sentence(where+", what", eventW, e.What)
 		if err != nil {
 			return err
 		}
@@ -1078,7 +1099,7 @@ func (l *layout) events(r Record) error {
 		}
 		for _, d := range e.Details {
 			width := whoX + whoW - eventX
-			lines, err := l.detail.wrap(where+", details", width, d)
+			lines, err := l.detail.sentence(where+", details", width, d)
 			if err != nil {
 				return err
 			}

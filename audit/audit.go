@@ -22,8 +22,8 @@
 // shaped as their fonts say. A character that no font has is an error that
 // names where it is and the character ("signer 2, name: no font of the text
 // can show '中' (U+4E2D)"); a script whose letters a font has, but not the
-// layout tables to set it, is stamp.ErrScript. Nothing is replaced or left
-// out, so an application that lays out a signer's name and words with Layout
+// layout tables to set it, is stamp.ErrScript. Nothing is replaced, and
+// nothing that is seen is left out, so an application that lays out a signer's name and words with Layout
 // when the signer is invited finds out then, not at the signing. So are more
 // than 64 characters that make one, such as a letter under thousands of
 // marks, in text that is not set one glyph a character.
@@ -32,19 +32,23 @@
 //
 // Each line runs as its first strong character does, and a line with none,
 // such as a number, a date or a telephone number, left to right, in both
-// layouts. In a left-to-right layout text stays on the left whatever its
-// direction, and in a right-to-left one, Options.RightToLeft, on the right. A
-// signer's role and contact share a line, which runs as the layout does;
-// where they might disturb each other, each is isolated from the other, or
-// has its own lines.
+// layouts. The application's own sentences, Event.What, Event.Details and
+// Signer.Status, run as the layout does when they hold a letter that does:
+// "محمد delegated to Ada" is an English sentence, whoever it starts with. In a
+// left-to-right layout text stays on the left whatever its direction, and in a
+// right-to-left one, Options.RightToLeft, on the right. A signer's role and
+// contact share a line, which runs as the layout does; where they might
+// disturb each other, each is isolated from the other, or has its own lines.
 //
-// After right-to-left letters the bidirectional algorithm (UAX #9) shows the
-// parts of a date such as 2026-05-04 from the right, as another date. So in
-// every line that holds right-to-left characters each number written in
-// parts, a date, a time, a version, a network address, an amount, a reference
-// such as INV-2026-001 or a telephone number that starts with + or 00, is
-// isolated as left to right. The text of Layout's marks holds U+2066 and
-// U+2069 around it; what is copied from the file does not.
+// By the bidirectional algorithm (UAX #9) alone, the number in "viewed by محمد
+// 3 times" would be shown before the name, and a date after Arabic letters
+// from the right, as another date. So the words of a line that run against it
+// are isolated: they are ordered among themselves, and lie in the line where
+// they are written. In a right-to-left line a date with its time, a telephone
+// number, an address or a file name is so shown as it is written. The two ends
+// of a range, "2026-05-04 - 2026-05-06", follow each other as the line is
+// read. The text of Layout's marks holds the characters U+2066 to U+2069 that
+// do this; what is copied from the file does not.
 //
 // # Text from strangers
 //
@@ -66,8 +70,8 @@
 // Everywhere else they are dropped like the rest.
 //
 // Every other format character (Unicode's category Cf) is an error that names
-// where it is, whether or not a font has it, since it is not seen for what it
-// is. Errors count from 1.
+// where it is, whether or not a font has it, since most are not seen for what
+// they are. Errors count from 1.
 //
 // # Limits
 //
@@ -146,7 +150,7 @@ const (
 type Signer struct {
 	Name, Contact, Role string
 	Outcome             Outcome
-	Status              string      // such as "Signed 2026-12-24 10:12 UTC"
+	Status              string      // a sentence, such as "Signed 2026-12-24 10:12 UTC"
 	Image               image.Image // the signature as drawn
 	Details             []Fact
 }
@@ -154,7 +158,7 @@ type Signer struct {
 // Event is one thing that happened. Events are listed in the order given.
 type Event struct {
 	Time    time.Time // left out when zero
-	What    string
+	What    string    // a sentence, such as "Ada Lovelace opened the document"
 	Who     string
 	Details []string
 }
@@ -177,8 +181,8 @@ type Options struct {
 	// RightToLeft mirrors the pages, for a record in a language written right
 	// to left, such as Arabic, Hebrew, Persian or Urdu: what is on the left is
 	// on the right, the table's columns run from the right and text keeps to
-	// the right. It does not change which way a line runs, which its own
-	// characters say. The words are still the caller's: see Labels and
+	// the right. Which way a line runs its own characters say; see Direction
+	// in the package comment. The words are still the caller's: see Labels and
 	// TimeFormat.
 	RightToLeft bool
 	// Created is the creation date of the document Create makes; left out
