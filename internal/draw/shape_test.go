@@ -889,6 +889,52 @@ func TestGlyphZeroIsNeverWritten(t *testing.T) {
 	}
 }
 
+// TestMarkedWordEnds: a marked left-to-right word reaches its end, where
+// pdftotext takes it to end at its last glyph.
+func TestMarkedWordEnds(t *testing.T) {
+	a := parseAll(t)
+	_, u := document(t)
+	c := New(u)
+	tx := Text{Font: a.latin, Fallback: a.fallbacks()}
+	marked := 0
+	for _, s := range []string{"ශ්\u200dරී ලංකා", "ที่นี่ ยิ่ง", "မြန်မာ သင်္ဘော", "हिन्दी में", "கொலம்போ"} {
+		l, err := c.set(&tx, s, LeftToRight)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Where each word ends, by the widths of its clusters.
+		var ends []float64
+		x, inWord := 0.0, false
+		for _, cl := range l.clusters {
+			if !l.space(cl) {
+				inWord = true
+			} else if inWord {
+				ends, inWord = append(ends, x), false
+			}
+			x += cl.width()
+		}
+		ends = append(ends, x)
+		word := 0
+		for _, unit := range drawnLine(t, c, tx, s) {
+			if !unit.marked {
+				continue
+			}
+			last := unit.glyphs[len(unit.glyphs)-1]
+			end := last.x + float64(last.font.font.Advance(last.code))*1000/float64(last.font.font.UnitsPerEm())
+			for word < len(ends)-1 && unit.glyphs[0].x >= ends[word]-1 {
+				word++
+			}
+			if math.Abs(end-ends[word]) > 0.6 {
+				t.Errorf("%q: marked content ends at %v, its word at %v", s, end, ends[word])
+			}
+			marked++
+		}
+	}
+	if marked < 5 {
+		t.Errorf("only %d marked words", marked)
+	}
+}
+
 // FuzzText draws random text in all the fonts: nothing panics, every
 // character of a composed line is in one cluster, and the glyphs lie where the
 // width says.

@@ -121,12 +121,22 @@ func (s *shower) leftToRight(l line, word []cluster, origin float64) {
 		}
 		s.begin(text.String())
 	}
+	end := origin
 	for _, cl := range word {
 		for _, g := range cl.glyphs {
 			s.glyph(g)
 		}
+		end += cl.width()
 	}
 	if marked {
+		// pdftotext takes marked content to reach to the end of its last
+		// glyph, which a mark placed back over its letter does not: it
+		// would then break the word there.
+		if math.Abs(s.pen-end) >= 0.5 {
+			space, spaceWidth := s.spaceOf(word[len(word)-1].glyphs[0].font)
+			s.want = end - spaceWidth
+			s.glyph(space)
+		}
 		s.end()
 	}
 }
