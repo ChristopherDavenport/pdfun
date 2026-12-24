@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	gtfont "github.com/go-text/typesetting/font"
@@ -179,6 +180,12 @@ func (s *shaper) shape(text []rune, start, end int, props harfbuzz.SegmentProper
 	s.buf.Clear()
 	s.buf.ClusterLevel = harfbuzz.MonotoneGraphemes
 	s.buf.Props = props
+	// The library reorders the positions along with the glyphs before it has
+	// made as many as there are glyphs, and panics when a syllable it has
+	// added a dotted circle to outgrows them (its Buffer.reverseRange, seen
+	// with Myanmar). Room for them beforehand avoids that; what is in them
+	// is cleared before glyphs are placed.
+	s.buf.Pos = slices.Grow(s.buf.Pos, 4*(end-start)+32)
 	s.buf.AddRunes(text, start, end-start)
 	s.buf.Shape(s.font, nil)
 }

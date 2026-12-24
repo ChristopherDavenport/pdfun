@@ -288,6 +288,15 @@ func TestShapeWithoutLayoutTables(t *testing.T) {
 	}
 }
 
+// TestShapeBrokenSyllables: with a font not shaped with before, go-text
+// panicked on these.
+func TestShapeBrokenSyllables(t *testing.T) {
+	for _, text := range []string{"\u1039\u1039\u1031\u1031\u102c", " \u102c\u1031b\u1039\u102c\u1031\u1031"} {
+		r := []rune(text)
+		shape(t, mustParse(t, testfonts.Myanmar()), r, 0, len(r), "Mymr", false)
+	}
+}
+
 // TestShapeArabicFallback shapes Arabic with a font that has no GSUB and the
 // presentation forms in its character map.
 func TestShapeArabicFallback(t *testing.T) {

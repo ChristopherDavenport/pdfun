@@ -181,3 +181,7 @@ NotoNaskhArabic-Regular.ttf	Arab	rtl	محمد	abc 	 xyz
 
 # Arabic-Indic digits, which run left to right.
 NotoNaskhArabic-Regular.ttf	Arab	ltr	٢٠٢٦
+
+# Broken syllables, which get dotted circles.
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	္္ေော
+NotoSansMyanmar-Regular.ttf	Mymr	ltr	 ာေb္ာေေ
