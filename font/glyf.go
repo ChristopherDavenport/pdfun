@@ -5,9 +5,9 @@ import (
 	"fmt"
 )
 
-// readOutlines checks that every offset in loca lies in glyf and that the
+// readGlyf checks that every offset in loca lies in glyf and that the
 // offsets do not decrease, so a glyph's data can be sliced without a check.
-func (f *Font) readOutlines(d directory) error {
+func (f *Font) readGlyf(d directory) error {
 	var err error
 	if f.glyf, err = d.required("glyf", 0); err != nil {
 		return err

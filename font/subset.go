@@ -6,20 +6,31 @@ import (
 	"math"
 )
 
-// Subset returns a TrueType font file that holds the outlines of the given
-// glyphs, of glyph 0, and of every glyph those are composed of, and no
-// others. Glyph indices are unchanged: a glyph keeps its number, so text
-// encoded by glyph index for the whole font shows the same with the subset.
-// Glyph numbers that are not in the font are ignored.
+// Subset returns a font program to embed that holds the outlines of the given
+// glyphs and of glyph 0, and in which text encoded by glyph index for the
+// whole font shows the same: a glyph keeps its number. Glyph numbers that are
+// not in the font are ignored. The same set of glyphs gives the same bytes,
+// in whatever order and however often they are listed.
 //
-// The file has the tables a PDF CIDFontType2 with an identity CIDToGIDMap
-// needs: head, hhea, maxp, hmtx, loca, glyf and the font's hinting tables. It
-// ends after the highest glyph it holds, and the same set of glyphs gives the
-// same bytes, in whatever order and however often they are listed.
+// For a font with glyf outlines it is a TrueType font file, to embed as
+// /FontFile2 in a CIDFontType2 with an identity CIDToGIDMap. It also holds
+// every glyph the given ones are composed of. The file has the tables such a
+// font needs: head, hhea, maxp, hmtx, loca, glyf and the font's hinting
+// tables. It ends after the highest glyph it holds. A font whose licence
+// forbids subsetting (OS/2 fsType bit 8) is returned whole: the result is a
+// copy of the file Parse read.
 //
-// A font whose licence forbids subsetting (OS/2 fsType bit 8) is returned
-// whole: the result is a copy of the file Parse read.
+// For a font with CFF outlines (see [Font.CFF]) it is not an OpenType file but
+// a bare CFF font, to embed as /FontFile3 of /Subtype /CIDFontType0C in a
+// CIDFontType0. It is CID-keyed, whether the font is or not, the CID of each
+// glyph its number in the font, and holds these glyphs only, without
+// subroutines. For a font whose licence forbids subsetting it holds every
+// glyph of the font, so written. A glyph built the old way of an accented
+// character (endchar as seac) is refused with [ErrUnsupported].
 func (f *Font) Subset(glyphs []uint16) ([]byte, error) {
+	if f.cff != nil {
+		return f.subsetCFF(glyphs)
+	}
 	if f.noSubset {
 		return bytes.Clone(f.data), nil
 	}

@@ -71,9 +71,10 @@ func exerciseShape(t testing.TB, f *font.Font, script, text string) {
 }
 
 // exerciseSubset makes a subset of the font read from data. When the glyphs
-// allow one, it must come out the same a second time and sum to the number
-// a font file sums to, unless it is the whole file of a font that forbids
-// subsetting.
+// allow one, it must come out the same a second time. Of a TrueType font it
+// sums to the number a font file sums to, unless it is the whole file of a
+// font that forbids subsetting; of a CFF font it is a CFF font that x/image
+// or this package's test reader need not like, but that starts as one.
 func exerciseSubset(t testing.TB, f *font.Font, data []byte, gids []uint16) {
 	t.Helper()
 	sub, err := f.Subset(gids)
@@ -83,7 +84,12 @@ func exerciseSubset(t testing.TB, f *font.Font, data []byte, gids []uint16) {
 		}
 		return
 	}
-	if !bytes.Equal(sub, data) && (len(sub)%4 != 0 || sum32(sub) != 0xB1B0AFBA) {
+	switch {
+	case f.CFF():
+		if !bytes.HasPrefix(sub, []byte{1, 0, 4, 4}) {
+			t.Fatalf("Subset: %d bytes that start with % x", len(sub), sub[:min(len(sub), 4)])
+		}
+	case !bytes.Equal(sub, data) && (len(sub)%4 != 0 || sum32(sub) != 0xB1B0AFBA):
 		t.Fatalf("Subset: %d bytes that sum to %#x", len(sub), sum32(sub))
 	}
 	again, err := f.Subset(gids)
@@ -150,7 +156,7 @@ func TestParseUnsupported(t *testing.T) {
 		{"typ1", header("typ1"), false},
 		{"PDF", header("%PDF"), false},
 		{"zeros", make([]byte, 4096), false},
-		{"CFF in place of glyf", edited(func(tb map[string][]byte) { tb["CFF "] = tb["glyf"]; delete(tb, "glyf") }), true},
+		{"a CFF table that is none in place of glyf", edited(func(tb map[string][]byte) { tb["CFF "] = tb["glyf"]; delete(tb, "glyf") }), false},
 		{"CFF2 in place of glyf", edited(func(tb map[string][]byte) { tb["CFF2"] = tb["glyf"]; delete(tb, "glyf"); delete(tb, "loca") }), true},
 		{"OTTO with all tables", patched(func(data []byte) { copy(data, "OTTO") }), true},
 	}

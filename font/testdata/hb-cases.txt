@@ -185,3 +185,10 @@ NotoNaskhArabic-Regular.ttf	Arab	ltr	٢٠٢٦
 # Broken syllables, which get dotted circles.
 NotoSansMyanmar-Regular.ttf	Mymr	ltr	္္ေော
 NotoSansMyanmar-Regular.ttf	Mymr	ltr	 ာေb္ာေေ
+
+# Hebrew in the font with CFF outlines.
+NotoSansHebrew-Regular.otf	Hebr	rtl	שלום
+NotoSansHebrew-Regular.otf	Hebr	rtl	דָּוִד
+NotoSansHebrew-Regular.otf	Hebr	rtl	שָׁלוֹם עֲלֵיכֶם
+NotoSansHebrew-Regular.otf	Hebr	rtl	ז׳בוטינסקי
+NotoSansHebrew-Regular.otf	Hebr	rtl	בן־גוריון

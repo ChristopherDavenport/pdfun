@@ -1,9 +1,11 @@
-// Package font reads TrueType fonts for a PDF writer. It parses a font file,
-// tells which glyph a character has and how wide that glyph is, gives the
-// metrics a PDF font descriptor needs, shapes text, and makes a subset of the
-// file to embed.
+// Package font reads TrueType and OpenType fonts for a PDF writer. It parses a
+// font file, tells which glyph a character has and how wide that glyph is,
+// gives the metrics a PDF font descriptor needs, shapes text, and makes a
+// subset of the font to embed.
 //
-// Only fonts with TrueType outlines (a glyf table) are read. Lengths are in
+// Fonts with TrueType outlines (a glyf table) and with CFF outlines (a "CFF "
+// table, as in most .otf files) are read, not variable fonts whose outlines
+// are CFF2, font collections (.ttc), WOFF or WOFF2. Lengths are in
 // font units, of which [Font.UnitsPerEm] make one em. Font files are taken to
 // be untrusted: every offset and length in a file is checked before this
 // package uses it, and a file that is cut short or contradicts itself is
@@ -27,8 +29,9 @@ import (
 )
 
 // ErrUnsupported is returned, wrapped, for a font file this package does not
-// read: CFF outlines (OpenType fonts with a CFF or CFF2 table), font
-// collections (.ttc), WOFF and WOFF2.
+// read: CFF2 outlines (variable OpenType fonts), charstrings of another type
+// than 2, font collections (.ttc), WOFF and WOFF2; and by Subset for a glyph
+// of a CFF font built the old way of an accented character (endchar as seac).
 var ErrUnsupported = errors.New("font format not supported")
 
 // ErrNotEmbeddable is returned by Parse, wrapped, for a font whose licence
@@ -37,7 +40,7 @@ var ErrUnsupported = errors.New("font format not supported")
 // later table, has "Bitmap embedding only" set.
 var ErrNotEmbeddable = errors.New("the font's licence does not permit embedding")
 
-// Font is a parsed TrueType font: glyf outlines. It is safe for concurrent
+// Font is a parsed font with glyf or CFF outlines. It is safe for concurrent
 // use, and nothing it says changes after Parse.
 type Font struct {
 	data []byte // the whole file
@@ -57,6 +60,8 @@ type Font struct {
 	noSubset    bool // fsType forbids subsetting
 	longLoca    bool // loca holds uint32 offsets, not uint16 halves
 
+	cff *cffTable // the CFF outlines, nil for a font with glyf outlines
+
 	cmap charMap
 
 	// Tables of the file, as slices of data.
@@ -64,20 +69,28 @@ type Font struct {
 	hinting                            []sfntTable // cvt, fpgm and prep, those there are
 }
 
-// Parse reads a TrueType font file. It keeps a reference to data, which must
+// Parse reads a TrueType or OpenType font file. A file with the TrueType
+// version number and a glyf table is read by that table, whatever else it
+// has; any other by its "CFF " table. It keeps a reference to data, which must
 // not be changed afterwards.
 func Parse(data []byte) (*Font, error) {
 	d, err := readDirectory(data)
 	if err != nil {
 		return nil, err
 	}
-	if !d.has("glyf") && (d.has("CFF ") || d.has("CFF2")) {
-		return nil, fmt.Errorf("font: CFF outlines: %w", ErrUnsupported)
+	cff, err := chooseCFF(be32(data, 0), d)
+	if err != nil {
+		return nil, err
 	}
 	f := &Font{data: data}
 	f.layout = sync.OnceValues(f.readLayout)
+	outlines := f.readGlyf
+	if cff {
+		f.cff = &cffTable{} // readHead must know
+		outlines = f.readCFFOutlines
+	}
 	steps := []func(directory) error{
-		f.readHead, f.readMaxp, f.readHorizontal, f.readOutlines,
+		f.readHead, f.readMaxp, f.readHorizontal, outlines,
 		f.readOS2, f.readPost, f.readCmap, f.readName,
 	}
 	for _, step := range steps {
@@ -93,7 +106,39 @@ func Parse(data []byte) (*Font, error) {
 	return f, nil
 }
 
-// readHead reads the units per em, the bounding box and the loca format.
+// chooseCFF says whether the outlines of a file of that version and with
+// those tables are read from its CFF table, and refuses outlines of a kind
+// this package does not read.
+func chooseCFF(version uint32, d directory) (bool, error) {
+	switch {
+	case d.has("glyf") && version != otto:
+		return false, nil
+	case d.has("CFF "):
+		return true, nil
+	case d.has("CFF2"):
+		return false, fmt.Errorf("font: CFF2 outlines: %w", ErrUnsupported)
+	case version == otto:
+		return false, fmt.Errorf("font: OpenType without a CFF table: %w", ErrUnsupported)
+	}
+	return false, nil // readGlyf says what is missing
+}
+
+// readCFFOutlines reads the CFF table.
+func (f *Font) readCFFOutlines(d directory) error {
+	c, err := readCFF(d["CFF "], f.numGlyphs)
+	if err != nil {
+		return fmt.Errorf("font: CFF: %w", err)
+	}
+	f.cff = c
+	return nil
+}
+
+// CFF reports whether the font's outlines are CFF, which says how what
+// Subset returns is embedded in a PDF.
+func (f *Font) CFF() bool { return f.cff != nil }
+
+// readHead reads the units per em, the bounding box and, for a font with a
+// loca table, its format.
 func (f *Font) readHead(d directory) error {
 	b, err := d.required("head", 54)
 	if err != nil {
@@ -107,12 +152,14 @@ func (f *Font) readHead(d directory) error {
 		return fmt.Errorf("font: head: %d units per em", f.unitsPerEm)
 	}
 	f.bbox = [4]int{bei16(b, 36), bei16(b, 38), bei16(b, 40), bei16(b, 42)}
-	switch format := bei16(b, 50); format {
-	case 0:
-	case 1:
-		f.longLoca = true
-	default:
-		return fmt.Errorf("font: head: indexToLocFormat %d", format)
+	if f.cff == nil {
+		switch format := bei16(b, 50); format {
+		case 0:
+		case 1:
+			f.longLoca = true
+		default:
+			return fmt.Errorf("font: head: indexToLocFormat %d", format)
+		}
 	}
 	f.head = b
 	return nil

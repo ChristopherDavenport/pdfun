@@ -109,7 +109,8 @@ func TestShapeAsHarfBuzz(t *testing.T) {
 	if len(cases) != len(golden) {
 		t.Fatalf("%d cases and %d golden lines: run scripts/hb-golden.sh", len(cases), len(golden))
 	}
-	fonts := map[string]*font.Font{}
+	// Not a script's font of its own: Hebrew again, with CFF outlines.
+	fonts := map[string]*font.Font{"NotoSansHebrew-Regular.otf": mustParse(t, testfonts.HebrewCFF())}
 	for _, sf := range scriptFonts {
 		fonts[sf.file] = mustParse(t, sf.data())
 	}

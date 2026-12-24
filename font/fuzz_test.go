@@ -53,6 +53,8 @@ func fuzzSeeds(t testing.TB) [][]byte {
 	if gv := greatVibes(); gv != nil {
 		seeds = append(seeds, gv)
 	}
+	// A CFF font.
+	seeds = append(seeds, testfonts.CJK())
 	return seeds
 }
 
@@ -115,7 +117,8 @@ func TestParseCorrupted(t *testing.T) {
 // it or return a font whose every method, Subset among them, works without
 // a panic.
 func FuzzParse(f *testing.F) {
-	for _, seed := range fuzzSeeds(f) {
+	// The last are CFF fonts without the letters TestFuzzSeeds asks for.
+	for _, seed := range append(fuzzSeeds(f), cffSeeds()[:3]...) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {

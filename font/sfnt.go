@@ -76,9 +76,9 @@ const (
 	sfntRecordLen = 16
 )
 
-// readDirectory reads the table directory of a TrueType file. It refuses a
-// table that reaches beyond the file, a tag that comes twice, and tables that
-// share bytes with each other or with the directory.
+// readDirectory reads the table directory of a TrueType or OpenType file. It
+// refuses a table that reaches beyond the file, a tag that comes twice, and
+// tables that share bytes with each other or with the directory.
 func readDirectory(data []byte) (directory, error) {
 	if len(data) < sfntHeaderLen {
 		return nil, errors.New("font: file too short")
@@ -115,13 +115,15 @@ func readDirectory(data []byte) (directory, error) {
 	return d, nil
 }
 
-// checkVersion tells a TrueType file from the kinds this package refuses.
+// otto is the version of an OpenType file with CFF outlines.
+const otto = 0x4F54544F // 'OTTO'
+
+// checkVersion tells a TrueType or OpenType file from the kinds this package
+// refuses.
 func checkVersion(version uint32) error {
 	switch version {
-	case 0x00010000, 0x74727565: // 1.0, 'true'
+	case 0x00010000, 0x74727565, otto: // 1.0, 'true'
 		return nil
-	case 0x4F54544F: // 'OTTO'
-		return fmt.Errorf("font: CFF outlines: %w", ErrUnsupported)
 	case 0x74746366: // 'ttcf'
 		return fmt.Errorf("font: font collection: %w", ErrUnsupported)
 	case 0x774F4646: // 'wOFF'
