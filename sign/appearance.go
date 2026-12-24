@@ -44,7 +44,9 @@ type Appearance struct {
 	// it shows the characters of Windows-1252 only, and the file is no
 	// longer PDF/A if it was. A character Font lacks is set in the first
 	// of Fallback that has it; a character none has is refused. A font has
-	// TrueType outlines; give one for each script of the text.
+	// TrueType or CFF outlines (.ttf or .otf, not a .ttc collection nor a
+	// variable font with CFF2 outlines); give one for each script of the
+	// text.
 	Font     *font.Font
 	Fallback []*font.Font
 	// FontSize is the text's size in points; 0 fits it to the rectangle,

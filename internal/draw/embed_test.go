@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,7 +15,9 @@ import (
 
 	"github.com/christopherdavenport/pdfun/font"
 	"github.com/christopherdavenport/pdfun/internal/pdftest"
+	"github.com/christopherdavenport/pdfun/internal/testfonts"
 	"github.com/digitorus/pdf"
+	"github.com/go-text/typesetting/font/cff"
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/goregular"
 )
@@ -221,6 +225,87 @@ func TestEmbeddedFont(t *testing.T) {
 	lines := textLines(t, data(t, formObj(t, r, ref)))
 	if len(lines) != 1 || lines[0].text != string(want) {
 		t.Errorf("text shows %x, want the glyphs %x", linesText(lines), want)
+	}
+}
+
+// TestEmbeddedCFF checks the font a text in a font with CFF outlines writes:
+// a Type 0 font with a CIDFontType0 descendant, whose font file is a bare
+// CID-keyed CFF of the glyphs used, with widths for them and a map back to
+// the characters.
+func TestEmbeddedCFF(t *testing.T) {
+	for _, tt := range []struct {
+		name, text string
+		data       []byte
+	}{
+		{"not CID-keyed", "שלום עולם", testfonts.HebrewCFF()},
+		{"CID-keyed", "中村太郎、王小明。김민수 ABC", testfonts.CJK()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := mustFont(t, tt.data)
+			r, ref, content := renderText(t, Text{Lines: []string{tt.text}, Font: f, Size: 10}, textBox)
+			top := ofFont(t, r, f)
+			if got := top.v.Key("Encoding").Name(); got != "Identity-H" {
+				t.Errorf("encoding = %q, want Identity-H", got)
+			}
+			cid := top.v.Key("DescendantFonts").Index(0)
+			if got := cid.Key("Subtype").Name(); got != "CIDFontType0" {
+				t.Errorf("descendant subtype = %q", got)
+			}
+			if !cid.Key("CIDToGIDMap").IsNull() {
+				t.Error("a CIDFontType0 has no CIDToGIDMap")
+			}
+			desc := cid.Key("FontDescriptor")
+			ff := desc.Key("FontFile3")
+			if got := ff.Key("Subtype").Name(); got != "CIDFontType0C" || !ff.Key("Length1").IsNull() || !desc.Key("FontFile2").IsNull() {
+				t.Errorf("font file of subtype %q, Length1 %v, FontFile2 %v", got, ff.Key("Length1"), desc.Key("FontFile2"))
+			}
+			used := map[uint16]string{}
+			for _, ch := range tt.text {
+				gid, ok := f.Glyph(ch)
+				if !ok {
+					t.Fatalf("the font lacks %q", ch)
+				}
+				used[gid] = string(ch)
+			}
+			program, err := cff.Parse([]byte(data(t, ff)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(program.Charstrings); got != len(used)+1 {
+				t.Errorf("the font file holds %d glyphs, want the %d used and glyph 0", got, len(used))
+			}
+			widths := 0
+			w := cid.Key("W")
+			for i := 0; i+1 < w.Len(); i += 2 {
+				first := uint16(w.Index(i).Int64())
+				for j := range w.Index(i + 1).Len() {
+					gid := first + uint16(j)
+					want := float64(f.Advance(gid)) * 1000 / float64(f.UnitsPerEm())
+					if got := w.Index(i + 1).Index(j).Float64(); used[gid] == "" || math.Abs(got-want) > 1e-3 {
+						t.Errorf("glyph %d has width %v in W, want %v", gid, got, want)
+					}
+					widths++
+				}
+			}
+			if widths != len(used) {
+				t.Errorf("W has %d glyphs, the text uses %d", widths, len(used))
+			}
+			if got := unicodeMap(t, data(t, top.v.Key("ToUnicode"))); !maps.Equal(got, used) {
+				t.Errorf("ToUnicode %v, want %v", got, used)
+			}
+			want := tt.text
+			if resolve(Auto, want) == RightToLeft { // the glyphs lie left to right
+				rs := []rune(want)
+				slices.Reverse(rs)
+				want = string(rs)
+			}
+			if got := pdftest.Copied(t, content, data(t, top.v.Key("ToUnicode"))); got != want {
+				t.Errorf("the glyphs stand for %+q, want %+q", got, want)
+			}
+			if got := len(resourceIDs(formObj(t, r, ref), "Font")); got != 1 {
+				t.Errorf("the form names %d fonts", got)
+			}
+		})
 	}
 }
 

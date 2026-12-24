@@ -542,9 +542,12 @@ func (c *Context) Finish() error {
 	return nil
 }
 
-// embed writes a font as a Type 0 font with a TrueType descendant, its
-// codes the glyph indices (ISO 32000-2, 9.7), and a map from them to the
-// characters, for those who copy or search the text.
+// embed writes a font as a Type 0 font whose codes are the glyph indices (ISO
+// 32000-2, 9.7), with a map from them to the characters, for those who copy
+// or search the text. Its descendant is a CIDFontType2 with the TrueType
+// subset as /FontFile2 and an identity /CIDToGIDMap or, for a font with CFF
+// outlines, a CIDFontType0 with the CID-keyed subset as /FontFile3, whose
+// charset gives the CIDs.
 func (c *Context) embed(e *embedded) error {
 	f := e.font
 	// Glyph 0 stands for a character the font does not have: whatever chose
@@ -576,7 +579,13 @@ func (c *Context) embed(e *embedded) error {
 	em := float64(f.UnitsPerEm())
 	units := func(v int) string { return num(float64(v) * 1000 / em) }
 
-	stream := c.u.Add(incr.StreamBody(fmt.Appendf(nil, "/Length1 %d /Filter /FlateDecode\n", len(file)), packed))
+	subtype, fileKey, cidToGID := "CIDFontType2", "/FontFile2", " /CIDToGIDMap /Identity"
+	dict := fmt.Appendf(nil, "/Length1 %d /Filter /FlateDecode\n", len(file))
+	if f.CFF() {
+		subtype, fileKey, cidToGID = "CIDFontType0", "/FontFile3", ""
+		dict = []byte("/Subtype /CIDFontType0C /Filter /FlateDecode\n")
+	}
+	stream := c.u.Add(incr.StreamBody(dict, packed))
 	flags := 4 // symbolic: its characters are not the standard Latin set's
 	if f.FixedPitch() {
 		flags |= 1
@@ -585,8 +594,8 @@ func (c *Context) embed(e *embedded) error {
 		flags |= 64
 	}
 	bbox := f.BBox()
-	desc := fmt.Appendf(nil, "<</Type /FontDescriptor /FontName %s /Flags %d /FontBBox [%s %s %s %s] /ItalicAngle %s /Ascent %s /Descent %s /CapHeight %s /StemV 80 /FontFile2 ",
-		base, flags, units(bbox[0]), units(bbox[1]), units(bbox[2]), units(bbox[3]), num(f.ItalicAngle()), units(f.Ascent()), units(f.Descent()), units(f.CapHeight()))
+	desc := fmt.Appendf(nil, "<</Type /FontDescriptor /FontName %s /Flags %d /FontBBox [%s %s %s %s] /ItalicAngle %s /Ascent %s /Descent %s /CapHeight %s /StemV 80 %s ",
+		base, flags, units(bbox[0]), units(bbox[1]), units(bbox[2]), units(bbox[3]), num(f.ItalicAngle()), units(f.Ascent()), units(f.Descent()), units(f.CapHeight()), fileKey)
 	descriptor := c.u.Add(append(incr.AppendRef(desc, stream), ">>"...))
 
 	// Widths, as runs of consecutive glyphs.
@@ -604,7 +613,7 @@ func (c *Context) embed(e *embedded) error {
 		i = j
 	}
 	widths = append(widths, ']')
-	cid := fmt.Appendf(nil, "<</Type /Font /Subtype /CIDFontType2 /BaseFont %s /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /CIDToGIDMap /Identity /DW 1000 /W %s /FontDescriptor ", base, widths)
+	cid := fmt.Appendf(nil, "<</Type /Font /Subtype /%s /BaseFont %s /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>>%s /DW 1000 /W %s /FontDescriptor ", subtype, base, cidToGID, widths)
 	descendant := c.u.Add(append(incr.AppendRef(cid, descriptor), ">>"...))
 
 	cmap, err := deflate(toUnicode(gids, e.used))

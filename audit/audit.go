@@ -12,8 +12,9 @@
 // A record is set in Options.Font, Options.Bold for titles and names, and, a
 // character those cannot show, the first of Options.Fallback that can. An
 // application supplies a font for each script its signers, documents and
-// labels use: fonts with TrueType outlines, such as the Noto families (Noto
-// Naskh Arabic, Noto Sans Hebrew, Noto Sans Devanagari and so on). Without
+// labels use: fonts with TrueType or CFF outlines, .ttf or .otf, such as the
+// Noto families (Noto Naskh Arabic, Noto Sans Hebrew, Noto Sans CJK and so
+// on), not collections (.ttc) nor variable fonts with CFF2 outlines. Without
 // Options.Font the text is in Helvetica, which has the characters of
 // Windows-1252 only and, not being embedded, no bold: give Bold, or Font and
 // Bold, for one.

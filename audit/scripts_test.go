@@ -758,6 +758,35 @@ func cut(s string, n int) string {
 	return string(out)
 }
 
+// TestCJKNames: signers of Japan, China and Korea, in a font with CFF
+// outlines, are shown and are there for those who copy them.
+func TestCJKNames(t *testing.T) {
+	names := []string{"中村太郎", "王小明", "김민수"}
+	r := audit.Record{Title: "Agreement"}
+	for _, name := range names {
+		r.Signers = append(r.Signers, audit.Signer{Name: name, Outcome: audit.Completed, Status: "Signed"})
+		r.Events = append(r.Events, audit.Event{Time: start, What: "Signed", Who: name})
+	}
+	opts := audit.Options{
+		Font: parse(t, goregular.TTF), Bold: parse(t, gobold.TTF),
+		Fallback: []*font.Font{parse(t, testfonts.CJK())}, Created: start,
+	}
+	pages, marks := layout(t, r, opts)
+	headingsKept(t, marks)
+	if len(pages) != 1 {
+		t.Errorf("%d pages", len(pages))
+	}
+	out, err := audit.Create(r, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep(t, "sample-cjk", out)
+	read := shownTexts(t, out)
+	for _, name := range names {
+		lineWith(t, read, name)
+	}
+}
+
 // TestScriptSamples keeps samples to look at: PDFUN_AUDIT_OUT names where.
 func TestScriptSamples(t *testing.T) {
 	opts := scriptOptions(t)

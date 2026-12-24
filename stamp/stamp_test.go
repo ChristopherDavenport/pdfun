@@ -553,3 +553,43 @@ func TestArabic(t *testing.T) {
 		})
 	}
 }
+
+// TestCJK draws Japanese, Chinese and Korean in a font with CFF outlines, as
+// content and as an annotation: the characters are there for those who copy
+// them.
+func TestCJK(t *testing.T) {
+	cjk, err := font.Parse(testfonts.CJK())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{"こんにちは、中村太郎です。", "我是王小明", "김민수 한글"}
+	in := pdftest.Build("1.7", "",
+		"<</Type /Catalog /Pages 2 0 R>>", "<</Type /Pages /Kids [3 0 R] /Count 1>>", "<</Type /Page /Parent 2 0 R /MediaBox [0 0 300 200]>>")
+	mark := stamp.Mark{Page: 1, Rect: [4]float64{10, 20, 210, 120}, Text: &stamp.Text{Lines: lines, Font: cjk, Size: 12}}
+	for label, annotate := range map[string]bool{"content": false, "annotation": true} {
+		t.Run(label, func(t *testing.T) {
+			out, err := stamp.ApplyBytes(in, []stamp.Mark{mark}, stamp.Options{Annotations: annotate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			keep(t, "cjk-"+label, out)
+			page := open(t, out).Page(1).V
+			var form pdf.Value
+			if annotate {
+				form = page.Key("Annots").Index(0).Key("AP").Key("N")
+			} else {
+				forms := page.Key("Resources").Key("XObject")
+				form = forms.Key(forms.Keys()[0])
+			}
+			fonts := form.Key("Resources").Key("Font")
+			f := fonts.Key(fonts.Keys()[0])
+			cid := f.Key("DescendantFonts").Index(0)
+			if cid.Key("Subtype").Name() != "CIDFontType0" || cid.Key("FontDescriptor").Key("FontFile3").IsNull() {
+				t.Errorf("font %s", cid.String())
+			}
+			if got, want := pdftest.Copied(t, streamOf(t, form), streamOf(t, f.Key("ToUnicode"))), strings.Join(lines, ""); got != want {
+				t.Errorf("the glyphs stand for %q, want %q", got, want)
+			}
+		})
+	}
+}
