@@ -24,6 +24,7 @@ import (
 	"github.com/christopherdavenport/pdfun/audit"
 	"github.com/christopherdavenport/pdfun/font"
 	"github.com/christopherdavenport/pdfun/inspect"
+	"github.com/christopherdavenport/pdfun/internal/draw"
 	"github.com/christopherdavenport/pdfun/internal/pdftest"
 	"github.com/christopherdavenport/pdfun/internal/signtest"
 	"github.com/christopherdavenport/pdfun/internal/xref"
@@ -157,7 +158,8 @@ func margin(width float64) float64 {
 }
 
 // checkLayout checks that the marks are on their pages within the margins,
-// and that no text lies on another text or on an image.
+// that every line of text fits its rectangle, and that no text lies on
+// another text or on an image.
 func checkLayout(t *testing.T, pages [][2]float64, marks []stamp.Mark) {
 	t.Helper()
 	const eps = 1e-6
@@ -167,6 +169,16 @@ func checkLayout(t *testing.T, pages [][2]float64, marks []stamp.Mark) {
 			t.Fatalf("mark on page %d of %d", m.Page, len(pages))
 		}
 		byPage[m.Page-1] = append(byPage[m.Page-1], m)
+		if text := m.Text; text != nil {
+			width, err := draw.Width(draw.Text{Font: text.Font, Fallback: text.Fallback, Size: text.Size}, text.Lines[0])
+			if err != nil {
+				t.Fatalf("page %d: %q: %v", m.Page, text.Lines, err)
+			}
+			rw, rh := m.Rect[2]-m.Rect[0], m.Rect[3]-m.Rect[1]
+			if room := rw - 2*draw.Inset(rw, rh); len(text.Lines) != 1 || width > room+eps {
+				t.Errorf("page %d: %q is %v points wide, in %v", m.Page, text.Lines, width, room)
+			}
+		}
 		w, h := pages[m.Page-1][0], pages[m.Page-1][1]
 		x, y := margin(w), margin(w)
 		if m.Text != nil {
@@ -370,15 +382,273 @@ func TestEmptySections(t *testing.T) {
 }
 
 func TestOutcomes(t *testing.T) {
-	_, marks := layout(t, audit.Record{Signers: []audit.Signer{{Name: "a"}, {Name: "b", Outcome: audit.Completed}, {Name: "c", Outcome: audit.Declined}}}, audit.Options{})
+	_, marks := layout(t, audit.Record{Signers: []audit.Signer{
+		{Name: "a", Status: "waiting"}, {Name: "b", Outcome: audit.Completed, Status: "signed"}, {Name: "c", Outcome: audit.Declined, Status: "refused"},
+	}}, audit.Options{})
+	gray := color.Color(color.Gray{Y: 0x80})
+	green := color.Color(color.NRGBA{R: 0x1b, G: 0x7f, B: 0x3b, A: 0xff})
+	red := color.Color(color.NRGBA{R: 0xb3, G: 0x26, B: 0x1e, A: 0xff})
 	var shapes []stamp.Shape
+	var icons, bars, status []color.Color
 	for _, m := range marks {
-		if m.Shape != 0 {
-			shapes = append(shapes, m.Shape)
+		switch {
+		case m.Shape != 0:
+			shapes, icons = append(shapes, m.Shape), append(icons, m.Color)
+		case m.Fill != nil && m.Rect[2]-m.Rect[0] == 3:
+			bars = append(bars, m.Fill)
+		case m.Text != nil && slices.Contains([]string{"waiting", "signed", "refused"}, m.Text.Lines[0]):
+			status = append(status, m.Text.Color)
 		}
 	}
 	if want := []stamp.Shape{stamp.Dot, stamp.Tick, stamp.Cross}; !slices.Equal(shapes, want) {
 		t.Errorf("shapes %v, want %v", shapes, want)
+	}
+	for what, got := range map[string][]color.Color{"icons": icons, "bars": bars, "statuses": status} {
+		if want := []color.Color{gray, green, red}; !slices.Equal(got, want) {
+			t.Errorf("colours of the %s %v, want %v", what, got, want)
+		}
+	}
+}
+
+// pagesWith returns the pages that hold text with token in it.
+func pagesWith(marks []stamp.Mark, token string) []int {
+	var out []int
+	for _, m := range marks {
+		if m.Text != nil && strings.Contains(m.Text.Lines[0], token) && !slices.Contains(out, m.Page) {
+			out = append(out, m.Page)
+		}
+	}
+	return out
+}
+
+// blocks is a record of cards and events of several lines each, every line
+// of which holds a token of its card or event, after facts and extra lines
+// that move them down the page.
+func blocks(facts, lines int) (r audit.Record, cards, events []string) {
+	r.Title = "t"
+	for i := range facts {
+		r.Facts = append(r.Facts, audit.Fact{Label: "l", Value: fmt.Sprint(i)})
+	}
+	r.Facts = append(r.Facts, audit.Fact{Label: "l", Value: "v" + strings.Repeat("\nv", lines)})
+	lined := func(token string, n int) (out []string) {
+		for i := range n {
+			out = append(out, fmt.Sprintf("%s line %d", token, i))
+		}
+		return out
+	}
+	for i := range 5 {
+		token := fmt.Sprintf("card%d", i)
+		s := audit.Signer{Name: token + " name", Status: token + " status"}
+		for _, l := range lined(token, 6) {
+			s.Details = append(s.Details, audit.Fact{Label: "d", Value: l})
+		}
+		if i%2 == 0 {
+			s.Image = scrawl(float64(i))
+		}
+		r.Signers, cards = append(r.Signers, s), append(cards, token)
+	}
+	for i := range 30 {
+		token := fmt.Sprintf("event%02d", i)
+		d := lined(token, 4)
+		r.Events, events = append(r.Events, audit.Event{What: d[0], Details: d[1:]}), append(events, token)
+	}
+	r.Notes = []string{"note first"}
+	return r, cards, events
+}
+
+// TestBlocksKeptWhole checks that a card or an event that a page holds is
+// moved whole when the rest of a page does not, not divided.
+func TestBlocksKeptWhole(t *testing.T) {
+	for lines := range 80 {
+		r, cards, events := blocks(0, lines)
+		pages, marks := layout(t, r, audit.Options{})
+		for _, token := range slices.Concat(cards, events) {
+			if on := pagesWith(marks, token); len(on) != 1 {
+				t.Errorf("%s is on pages %v", token, on)
+			}
+		}
+		fills := 0
+		for _, m := range marks {
+			if m.Fill != nil && m.Rect[2]-m.Rect[0] == 3 {
+				fills++
+			}
+		}
+		if fills != len(cards) {
+			t.Errorf("%d pieces of %d cards on %d pages", fills, len(cards), len(pages))
+		}
+		if t.Failed() {
+			t.Fatalf("with %d lines before", lines)
+		}
+	}
+}
+
+// TestHeadingsMoveAlong checks that a heading is on the page of the whole of
+// what comes first under it: the first card, the table's header and the first
+// event, or the first note. Each section stands alone after the facts, so
+// that its heading comes to every place down a page: after cards, which move
+// whole, it would not.
+func TestHeadingsMoveAlong(t *testing.T) {
+	for _, section := range []struct {
+		heading, first string
+		header         string // of the table
+	}{
+		{heading: "Signers", first: "card0"},
+		{heading: "Events", first: "event00", header: "Time"},
+		{heading: "Notes", first: "note first"},
+	} {
+		t.Run(section.heading, func(t *testing.T) {
+			moved := 0
+			for facts := range 4 {
+				for lines := range 80 {
+					r, _, _ := blocks(facts, lines)
+					if section.heading != "Signers" {
+						r.Signers = nil
+					}
+					if section.heading != "Events" {
+						r.Events = nil
+					}
+					if section.heading != "Notes" {
+						r.Notes = nil
+					}
+					_, marks := layout(t, r, audit.Options{})
+					i := slices.IndexFunc(marks, func(m stamp.Mark) bool {
+						return m.Text != nil && m.Text.Lines[0] == section.heading && m.Text.Size == 11
+					})
+					if i < 0 {
+						t.Fatalf("no heading %q", section.heading)
+					}
+					page := marks[i].Page
+					if on := pagesWith(marks, section.first); !slices.Equal(on, []int{page}) {
+						t.Errorf("the heading is on page %d, %s on pages %v", page, section.first, on)
+					}
+					if section.header != "" && !slices.ContainsFunc(marks, func(m stamp.Mark) bool {
+						return m.Page == page && m.Text != nil && m.Text.Lines[0] == section.header
+					}) {
+						t.Errorf("the table's header is not on page %d, under its heading", page)
+					}
+					if t.Failed() {
+						t.Fatalf("with %d facts and %d lines before", facts, lines)
+					}
+					if lines > 40 && page == 2 && marks[i].Rect[3] > 750 {
+						moved++
+					}
+				}
+			}
+			if moved == 0 {
+				t.Error("no heading came to the foot of a page and moved")
+			}
+		})
+	}
+}
+
+// TestTextOrder checks that the record's texts come in its order, over the
+// pages and down each.
+func TestTextOrder(t *testing.T) {
+	var want []string
+	token := func(format string, a ...any) string {
+		s := "<" + fmt.Sprintf(format, a...) + ">"
+		want = append(want, s)
+		return s
+	}
+	r := audit.Record{Title: token("title"), Subtitle: token("subtitle")}
+	for i := range 20 {
+		r.Facts = append(r.Facts, audit.Fact{Label: token("label %d", i), Value: token("value %d", i)})
+	}
+	for i := range 6 {
+		r.Signers = append(r.Signers, audit.Signer{
+			Name: token("name %d", i), Role: token("role %d", i), Status: token("status %d", i),
+			Details: []audit.Fact{{Label: token("detail label %d", i), Value: token("detail %d", i)}},
+		})
+	}
+	for i := range 60 {
+		r.Events = append(r.Events, audit.Event{What: token("what %d", i), Who: token("who %d", i), Details: []string{token("first %d", i), token("second %d", i)}})
+	}
+	r.Notes = []string{token("note %d", 1), token("note %d", 2)}
+	pages, marks := layout(t, r, audit.Options{})
+	if len(pages) < 3 {
+		t.Fatalf("%d pages", len(pages))
+	}
+	page, top, before := 1, math.Inf(1), ""
+	for _, w := range want {
+		// The first mark with the token: the running title repeats it.
+		i := slices.IndexFunc(marks, func(m stamp.Mark) bool { return m.Text != nil && strings.Contains(m.Text.Lines[0], w) })
+		if i < 0 {
+			t.Fatalf("no %s", w)
+		}
+		m := marks[i]
+		if m.Page < page || m.Page == page && m.Rect[3] > top+1e-6 {
+			t.Errorf("%s on page %d at %v comes before %s on page %d at %v", w, m.Page, m.Rect[3], before, page, top)
+		}
+		page, top, before = m.Page, m.Rect[3], w
+	}
+}
+
+// TestPageLabel checks that the page label is set in full, and that the
+// footer's text has what the widest one leaves, the same on every page.
+func TestPageLabel(t *testing.T) {
+	footer := strings.Repeat("footer ", 100)
+	many := audit.Record{Title: "t", Notes: []string{"n" + strings.Repeat("\nn", 30000)}}
+	for _, tt := range []struct {
+		name string
+		r    audit.Record
+		page func(n, of int) string
+	}{
+		{"a thousand pages", many, nil},
+		{"a long label", many, func(n, of int) string { return fmt.Sprintf("page number %d of %d", n, of) }},
+		{"a short label", audit.Record{Title: "t"}, func(int, int) string { return "1" }},
+		{"no label", audit.Record{Title: "t"}, func(int, int) string { return "" }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := audit.Options{PageSize: [2]float64{300, 400}, Footer: footer, Labels: audit.Labels{Page: tt.page}}
+			pages, marks := layout(t, tt.r, opts)
+			label := tt.page
+			if label == nil {
+				label = func(n, of int) string { return fmt.Sprintf("Page %d of %d", n, of) }
+				if len(pages) < 1000 {
+					t.Fatalf("%d pages", len(pages))
+				}
+			}
+			lines := texts(pages, marks)
+			shortened := map[string]bool{}
+			for i, page := range lines {
+				if want := label(i+1, len(pages)); want != "" && !slices.Contains(page, want) {
+					t.Fatalf("page %d has no %q: %q", i+1, want, page[len(page)-2:])
+				}
+				for _, l := range page {
+					if strings.HasPrefix(l, "footer") {
+						shortened[l] = true
+					}
+				}
+			}
+			if len(shortened) != 1 {
+				t.Errorf("%d footers, want one the same on every page: %v", len(shortened), shortened)
+			}
+		})
+	}
+}
+
+// TestHugeText lays out a million characters, in a time in proportion.
+func TestHugeText(t *testing.T) {
+	huge := strings.Repeat("abcd efgh ", 100_000)
+	for name, tt := range map[string]struct {
+		r    audit.Record
+		opts audit.Options
+	}{
+		"footer": {audit.Record{Title: "t"}, audit.Options{Footer: huge}},
+		"title":  {audit.Record{Title: huge}, audit.Options{}},
+		"note":   {audit.Record{Notes: []string{huge}}, audit.Options{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			from := time.Now()
+			pages, marks, err := audit.Layout(tt.r, tt.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(from); took > 20*time.Second {
+				t.Errorf("took %v", took)
+			}
+			checkLayout(t, pages, marks)
+		})
 	}
 }
 
@@ -569,6 +839,7 @@ func TestUntrustedText(t *testing.T) {
 		{"not UTF-8", "a\xffb\xc3", []string{"a b"}},
 		{"zero width", "pay\u200bpal\u200c\u200d\u2060\ufeff.com", []string{"paypal.com"}},
 		{"bidi", "gpj\u202e.exe\u202a\u202b\u202c\u202d\u2066\u2067\u2068\u2069\u200e\u200f", []string{"gpj.exe"}},
+		{"soft hyphen and letter mark", "pay\u00adpal\u061c.com", []string{"paypal.com"}},
 		{"blank ends", "\n\n  a  \n\n  b\n \n", []string{"a", "b"}},
 	}
 	for _, tt := range tests {
@@ -618,6 +889,20 @@ func TestErrors(t *testing.T) {
 		{"footer", audit.Record{Title: "t"}, audit.Options{Footer: strings.Repeat("long ", 200) + cjk}, "footer: ", false},
 		{"label", audit.Record{Notes: []string{"a"}}, audit.Options{Labels: audit.Labels{Notes: arabic}}, "label Notes: ", true},
 		{"page label", audit.Record{Title: "t"}, audit.Options{Labels: audit.Labels{Page: func(int, int) string { return cjk }}}, "page label: ", false},
+		{"format character in the title", audit.Record{Title: "a\u2061b"}, audit.Options{}, "title: text holds the format character U+2061", false},
+		{"format character alone", audit.Record{Title: "\u180e"}, audit.Options{}, "title: text holds the format character U+180E", false},
+		{"tag character", signer(audit.Signer{Name: "a\U000e0041"}), audit.Options{Font: plain}, "signer 2, name: text holds the format character U+E0041", false},
+		{"Arabic number sign", signer(audit.Signer{Contact: "\u0600"}), audit.Options{}, "signer 2, contact: text holds the format character U+0600", false},
+		{"format character in a detail", audit.Record{Events: []audit.Event{{Details: []string{"a\ufff9"}}}}, audit.Options{}, "event 1, details: text holds the format character U+FFF9", false},
+		{"format character in the footer", audit.Record{Title: "t"}, audit.Options{Footer: "\u206a"}, "footer: text holds the format character U+206A", false},
+		{"format character in the page label", audit.Record{Title: "t"}, audit.Options{Labels: audit.Labels{Page: func(int, int) string { return "\u2062" }}}, "page label: text holds the format character U+2062", false},
+		{"page label too wide", audit.Record{Title: "t"}, audit.Options{Labels: audit.Labels{Page: func(int, int) string { return strings.Repeat("W", 40) }}}, "page label: ", false},
+		{"image too flat", signer(audit.Signer{Image: image.NewGray(image.Rect(0, 0, 1000, 2))}), audit.Options{}, "signer 2, image: too narrow or too flat to be seen", false},
+		{"image too narrow", signer(audit.Signer{Image: image.NewGray(image.Rect(0, 0, 2, 1000))}), audit.Options{}, "signer 2, image: too narrow or too flat to be seen", false},
+		{"logo too flat", audit.Record{Logo: image.NewGray(image.Rect(0, 0, 1000, 2))}, audit.Options{}, "logo: too narrow or too flat to be seen", false},
+		{"logo too narrow", audit.Record{Logo: image.NewGray(image.Rect(0, 0, 2, 1000))}, audit.Options{}, "logo: too narrow or too flat to be seen", false},
+		{"image a nil pointer", signer(audit.Signer{Image: (*image.NRGBA)(nil)}), audit.Options{}, "signer 2, image: the image is empty", false},
+		{"logo a nil pointer", audit.Record{Logo: (*image.Gray)(nil)}, audit.Options{}, "logo: the image is empty", false},
 		{"page too narrow", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{299, 800}}, "page size", false},
 		{"page too low", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{600, 399}}, "page size", false},
 		{"page too large", audit.Record{Title: "t"}, audit.Options{PageSize: [2]float64{600, 14401}}, "page size", false},
@@ -662,6 +947,23 @@ func passes(t *testing.T, p *pdftest.PKI, b []byte) []byte {
 	r, err := verify.Verify(bytes.NewReader(out), int64(len(out)), verify.Options{Roots: p.RootPool, Now: time.Now()})
 	if err != nil {
 		t.Fatal(err)
+	}
+	stamps := 0
+	for _, s := range r.Signatures {
+		if !s.DocTimestamp {
+			continue
+		}
+		stamps++
+		var labels []string
+		for _, f := range audit.Evidence(s) {
+			labels = append(labels, f.Label)
+		}
+		if want := []string{"Timestamp authority", "Issuer", "Serial number", "Time", "Validation"}; !slices.Equal(labels, want) {
+			t.Errorf("evidence of a document timestamp: %q", labels)
+		}
+	}
+	if stamps == 0 {
+		t.Error("no document timestamp")
 	}
 	for _, s := range r.Signatures {
 		if s.Signer != nil && s.Signer.Equal(p.Leaf) {
@@ -730,13 +1032,31 @@ func TestAppend(t *testing.T) {
 		})
 	}
 	t.Run("a count that lies", func(t *testing.T) {
-		for _, count := range []string{"1", "3"} {
-			in := pdftest.Build("1.7", "", "<</Type /Catalog /Pages 2 0 R>>",
-				"<</Type /Pages /Kids [3 0 R 4 0 R] /Count "+count+">>",
-				"<</Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]>>", "<</Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]>>")
-			if _, err := audit.Append(in, sample(), audit.Options{}); err == nil {
-				t.Errorf("/Count %s with two pages: no error", count)
+		const page = "<</Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]>>"
+		const inner = "<</Type /Page /Parent 3 0 R /MediaBox [0 0 200 200]>>"
+		for name, objs := range map[string][]string{
+			"root, too few":  {"<</Type /Pages /Kids [3 0 R 4 0 R] /Count 1>>", page, page},
+			"root, too many": {"<</Type /Pages /Kids [3 0 R 4 0 R] /Count 3>>", page, page},
+			// The root is right; a node under it is not.
+			"inner node": {"<</Type /Pages /Kids [3 0 R 4 0 R] /Count 3>>", "<</Type /Pages /Parent 2 0 R /Kids [5 0 R 6 0 R] /Count 1>>", page, inner, inner},
+		} {
+			in := pdftest.Build("1.7", "", append([]string{"<</Type /Catalog /Pages 2 0 R>>"}, objs...)...)
+			if _, err := audit.Append(in, sample(), audit.Options{}); !errors.Is(err, stamp.ErrPageCount) {
+				t.Errorf("%s: %v, want ErrPageCount", name, err)
 			}
+		}
+	})
+	t.Run("too many pages", func(t *testing.T) {
+		const n = 10001
+		kids := make([]string, n)
+		objs := []string{"<</Type /Catalog /Pages 2 0 R>>", ""}
+		for i := range kids {
+			kids[i] = fmt.Sprintf("%d 0 R", i+3)
+			objs = append(objs, "<</Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]>>")
+		}
+		objs[1] = fmt.Sprintf("<</Type /Pages /Kids [%s] /Count %d>>", strings.Join(kids, " "), n)
+		if _, err := audit.Append(pdftest.Build("1.7", "", objs...), sample(), audit.Options{}); !errors.Is(err, inspect.ErrTooManyPages) {
+			t.Errorf("%v, want ErrTooManyPages", err)
 		}
 	})
 	t.Run("not a PDF file", func(t *testing.T) {
@@ -849,6 +1169,9 @@ func TestEvidence(t *testing.T) {
 			{Label: "Signature time", Value: "2026-12-24T10:12:13Z"}, {Label: "Level", Value: "PAdES B-LTA"}, {Label: "Validation", Value: "TOTAL-PASSED"}}},
 		{"no common name", verify.Signature{Signer: &x509.Certificate{Subject: pkix.Name{Organization: []string{"Org"}}}, Indication: verify.Indeterminate, SubIndication: verify.RevokedNoPOE},
 			[]audit.Fact{{Label: "Certificate", Value: "O=Org"}, {Label: "Validation", Value: "INDETERMINATE/REVOKED_NO_POE"}}},
+		{"document timestamp", verify.Signature{DocTimestamp: true, Signer: cert, Time: at, Indication: verify.Passed}, []audit.Fact{
+			{Label: "Timestamp authority", Value: "Ada Lovelace"}, {Label: "Issuer", Value: "O=Example"}, {Label: "Serial number", Value: "BEEF01"},
+			{Label: "Time", Value: "2026-12-24T10:12:13Z"}, {Label: "Validation", Value: "PASSED"}}},
 		{"nothing", verify.Signature{}, nil},
 	}
 	for _, tt := range tests {

@@ -13,14 +13,17 @@
 // string is split into lines at CR LF, LF and CR. Other control characters,
 // the line and paragraph separators U+2028 and U+2029 and bytes that are not
 // UTF-8 become a space. Zero-width characters (U+200B to U+200D, U+2060,
-// U+FEFF) and the characters that direct bidirectional text (U+200E, U+200F,
-// U+202A to U+202E, U+2066 to U+2069) are dropped, since they can make text
-// read differently than it is recorded. Spaces at the ends of a line are
-// dropped, and so are blank lines at the ends of a string.
+// U+FEFF), the soft hyphen (U+00AD) and the characters that direct
+// bidirectional text (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to
+// U+2069) are dropped, since they can make text read differently than it is
+// recorded. Spaces at the ends of a line are dropped, and so are blank lines
+// at the ends of a string.
 //
-// A character that no font has, and a script that needs shaping or runs right
-// to left, is an error that names where it is ("signer 2, name: ..."); it is
-// never replaced or left out. Errors count from 1.
+// Every other format character (Unicode's category Cf), a character that no
+// font has and a script that needs shaping or runs right to left are each an
+// error that names where it is ("signer 2, name: ..."); they are never
+// replaced or left out. Errors count from 1. A format character is refused
+// whether or not a font has it, since it is not seen for what it is.
 //
 // # Limits
 //
@@ -32,10 +35,15 @@
 // give Bold, or Font and Bold, for one.
 //
 // Every value is set in full, however long, over as many pages as it takes.
-// Only the footer, the title above the later pages and the page label are
-// each one line, shortened with an ellipsis. The time it takes grows with the
-// square of the length of a single word, so a caller bounds what strangers
-// send: tens of thousands of characters are quick, millions are not.
+// Only the footer and the title above the later pages are each one line,
+// shortened with an ellipsis. The page label is never shortened: the footer
+// has what the widest of them leaves, and one wider than half the page's text
+// is refused. The time and memory it takes grow in proportion to the length
+// of the text; a caller bounds what strangers send, since a million
+// characters are hundreds of pages.
+//
+// An image is scaled to its place; one so narrow or so flat that a side of it
+// would be under a point is refused.
 //
 // Tagged PDF structure and PDF/A conformance are not made.
 package audit
@@ -54,7 +62,6 @@ import (
 	"github.com/christopherdavenport/pdfun/font"
 	"github.com/christopherdavenport/pdfun/inspect"
 	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/internal/xref"
 	"github.com/christopherdavenport/pdfun/stamp"
 	"github.com/christopherdavenport/pdfun/verify"
 )
@@ -145,20 +152,13 @@ const (
 // Append adds the pages of the record after the last page of the PDF file in,
 // and returns the new file, of which in is a prefix. A signed document takes
 // no pages: the error is stamp.ErrSigned, so records are added before the
-// first signature.
+// first signature. A document whose page tree miscounts its pages takes none
+// either (stamp.ErrPageCount), and one of more than the 10000 pages package
+// inspect reads by default is refused (inspect.ErrTooManyPages).
 func Append(in []byte, r Record, opts Options) ([]byte, error) {
 	doc, err := inspect.Read(bytes.NewReader(in), int64(len(in)), inspect.Options{})
 	if err != nil {
 		return nil, fmt.Errorf("read the document: %w", err)
-	}
-	// The marks are placed by page number, which stamp counts by the page
-	// tree's /Count: one that lies would put them on other pages.
-	rd, _, err := xref.Open(bytes.NewReader(in), int64(len(in)))
-	if err != nil {
-		return nil, fmt.Errorf("read the document: %w", err)
-	}
-	if n := rd.NumPage(); n != len(doc.Pages) {
-		return nil, fmt.Errorf("read the document: its page tree counts %d pages and holds %d", n, len(doc.Pages))
 	}
 	pages, marks, err := Layout(r, opts)
 	if err != nil {
@@ -219,12 +219,13 @@ func trailerID(id []byte) string {
 // blank returns a file with blank pages of the given sizes, what the record
 // says about itself, and where its /ID, all zeros, is.
 func blank(r Record, opts Options, pages [][2]float64) (file []byte, idAt int, err error) {
-	title, err := infoTitle(r, opts)
+	title := infoTitle(r, opts)
+	language, err := clean(opts.Language)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("language: %w", err)
 	}
 	catalog := []byte("<</Type /Catalog /Pages 2 0 R /ViewerPreferences <</DisplayDocTitle true>>")
-	if lang := strings.Join(clean(opts.Language), " "); lang != "" {
+	if lang := strings.Join(language, " "); lang != "" {
 		catalog = incr.AppendText(append(catalog, " /Lang "...), lang)
 	}
 	catalog = append(catalog, ">>"...)
@@ -272,22 +273,30 @@ func blank(r Record, opts Options, pages [][2]float64) (file []byte, idAt int, e
 }
 
 // infoTitle is the title of a created document: the record's title, and its
-// subtitle after a dash.
-func infoTitle(r Record, opts Options) (string, error) {
-	title := strings.Join(clean(r.Title), " ")
-	if title == "" {
-		title = strings.Join(clean(opts.Labels.withDefaults().Title), " ")
+// subtitle after a dash. Layout has refused what cannot be shown of them.
+func infoTitle(r Record, opts Options) string {
+	oneLine := func(s string) string {
+		lines, _ := clean(s)
+		return strings.Join(lines, " ")
 	}
-	if sub := strings.Join(clean(r.Subtitle), " "); sub != "" {
+	title := oneLine(r.Title)
+	if title == "" {
+		title = oneLine(opts.Labels.withDefaults().Title)
+	}
+	if sub := oneLine(r.Subtitle); sub != "" {
 		title += " — " + sub
 	}
-	return title, nil
+	return title
 }
 
 // Evidence returns what a validation found of a signature, as details of a
 // Signer: its certificate's subject, issuer and serial number, the time its
-// timestamp gives, its PAdES level and the result, in English. What the
-// signature does not have is left out.
+// timestamp gives, its PAdES level and the result, in English. Of a document
+// timestamp it gives the timestamp authority, its certificate's issuer and
+// serial number, the time and the result. What the signature does not have is
+// left out.
+//
+// The time is what the timestamp claims; "Validation" tells whether it holds.
 func Evidence(s verify.Signature) []Fact {
 	var out []Fact
 	add := func(label, value string) {
@@ -303,16 +312,24 @@ func Evidence(s verify.Signature) []Fact {
 		if issuer == "" {
 			issuer = c.Issuer.String()
 		}
-		add("Certificate", subject)
+		holder := "Certificate"
+		if s.DocTimestamp {
+			holder = "Timestamp authority"
+		}
+		add(holder, subject)
 		add("Issuer", issuer)
 		if c.SerialNumber != nil {
 			add("Serial number", fmt.Sprintf("%X", c.SerialNumber))
 		}
 	}
 	if !s.Time.IsZero() {
-		add("Signature time", s.Time.UTC().Format(time.RFC3339))
+		at := "Signature time"
+		if s.DocTimestamp {
+			at = "Time"
+		}
+		add(at, s.Time.UTC().Format(time.RFC3339))
 	}
-	if s.Level != verify.NotPAdES {
+	if !s.DocTimestamp && s.Level != verify.NotPAdES {
 		add("Level", "PAdES "+string(s.Level))
 	}
 	validation := string(s.Indication)

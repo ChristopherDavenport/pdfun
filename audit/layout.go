@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -39,22 +39,29 @@ func (l Labels) withDefaults() Labels {
 
 // clean splits a string that may come from anyone into lines that are safe
 // to show, as the package comment says. Each line is trimmed, and blank
-// lines at the ends are dropped; nil is a string with nothing to show.
-func clean(s string) []string {
+// lines at the ends are dropped; nil is a string with nothing to show. A
+// format character that is not dropped is an error.
+func clean(s string) ([]string, error) {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 	var lines []string
+	var format rune
 	for line := range strings.SplitSeq(s, "\n") {
 		line = strings.Map(func(r rune) rune {
 			switch {
-			case r >= 0x200b && r <= 0x200f, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x2060, r == 0xfeff:
+			case r == 0xad, r == 0x61c, r >= 0x200b && r <= 0x200f, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x2060, r == 0xfeff:
 				return -1
 			// A byte that is not UTF-8 is read as utf8.RuneError.
 			case r == utf8.RuneError, r == 0x2028, r == 0x2029, unicode.IsControl(r):
 				return ' '
+			case unicode.Is(unicode.Cf, r) && format == 0:
+				format = r
 			}
 			return r
 		}, line)
 		lines = append(lines, strings.TrimSpace(line))
+	}
+	if format != 0 {
+		return nil, fmt.Errorf("text holds the format character %U, which is not seen for what it is", format)
 	}
 	for len(lines) > 0 && lines[0] == "" {
 		lines = lines[1:]
@@ -63,9 +70,15 @@ func clean(s string) []string {
 		lines = lines[:len(lines)-1]
 	}
 	if len(lines) == 0 {
-		return nil
+		return nil, nil
 	}
-	return lines
+	return lines, nil
+}
+
+// nothing reports whether s has nothing to show, and nothing to refuse.
+func nothing(s string) bool {
+	lines, err := clean(s)
+	return lines == nil && err == nil
 }
 
 // style is how a text is set.
@@ -91,7 +104,10 @@ func (s style) with(c color.Color) style {
 
 // wrap returns the lines of src, broken to width; where names src in errors.
 func (s style) wrap(where string, width float64, src string) ([]string, error) {
-	lines := clean(src)
+	lines, err := clean(src)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", where, err)
+	}
 	if lines == nil {
 		return nil, nil
 	}
@@ -106,37 +122,47 @@ func (s style) wrap(where string, width float64, src string) ([]string, error) {
 // than the widest page holds.
 const maxOneLine = 8192
 
+// line returns src as one line, and its width. All of it must be text the
+// fonts can show.
+func (s style) line(where, src string) (string, float64, error) {
+	lines, err := clean(src)
+	if err != nil {
+		return "", 0, fmt.Errorf("%s: %w", where, err)
+	}
+	text := strings.Join(lines, " ")
+	width, err := draw.Width(s.text(), text)
+	if err != nil {
+		return "", 0, fmt.Errorf("%s: %w", where, err)
+	}
+	return text, width, nil
+}
+
 // oneLine returns src as one line no wider than width, shortened with an
 // ellipsis when it is wider. All of src must be text the fonts can show.
 func (s style) oneLine(where string, width float64, src string) (string, error) {
-	text := strings.Join(clean(src), " ")
-	if text == "" {
-		return "", nil
-	}
-	if _, err := draw.Break(s.text(text), math.Inf(1)); err != nil {
-		return "", fmt.Errorf("%s: %w", where, err)
-	}
-	// fits returns x as the one line it makes, if it makes only one.
-	fits := func(x string) (string, bool) {
-		out, err := draw.Break(s.text(x), width)
-		if err != nil || len(out) != 1 {
-			return "", false
-		}
-		return out[0], true
-	}
-	if line, ok := fits(text); ok {
-		return line, nil
-	}
-	ellipsis := "…"
-	if _, err := draw.Break(s.text(ellipsis), math.Inf(1)); err != nil {
-		ellipsis = "..."
+	text, w, err := s.line(where, src)
+	if err != nil {
+		return "", err
 	}
 	runes := []rune(text)
+	if len(runes) > maxOneLine {
+		runes = runes[:maxOneLine]
+	} else if w <= width {
+		return text, nil
+	}
+	fits := func(x string) bool {
+		w, err := draw.Width(s.text(), x)
+		return err == nil && w <= width
+	}
+	ellipsis := "…"
+	if _, err := draw.Width(s.text(), ellipsis); err != nil {
+		ellipsis = "..."
+	}
 	best := ellipsis
-	for lo, hi := 1, min(len(runes), maxOneLine); lo <= hi; {
+	for lo, hi := 1, len(runes); lo <= hi; {
 		mid := (lo + hi) / 2
-		if line, ok := fits(strings.TrimSpace(string(runes[:mid])) + ellipsis); ok {
-			best, lo = line, mid+1
+		if x := strings.TrimSpace(string(runes[:mid])) + ellipsis; fits(x) {
+			best, lo = x, mid+1
 		} else {
 			hi = mid - 1
 		}
@@ -402,7 +428,7 @@ const (
 	logoHeight  = 40
 	imageWidth  = 150
 	imageHeight = 50
-	footerShare = 0.7  // of the width, for the footer's text
+	footerShare = 0.7  // of the width, at most, for the footer's text
 	imageShare  = 0.32 // of a card, for the signature in a narrow one
 )
 
@@ -421,7 +447,13 @@ func labelWidth(width float64) float64 {
 
 // fit returns the size of an image scaled to fit in width by height.
 func fit(where string, img image.Image, width, height float64) (w, h float64, err error) {
-	b := img.Bounds()
+	// A nil pointer in the interface has no bounds to ask for.
+	v := reflect.ValueOf(img)
+	null := v.Kind() == reflect.Pointer && v.IsNil()
+	var b image.Rectangle
+	if !null {
+		b = img.Bounds()
+	}
 	if b.Dx() <= 0 || b.Dy() <= 0 {
 		return 0, 0, fmt.Errorf("%s: the image is empty", where)
 	}
@@ -429,7 +461,11 @@ func fit(where string, img image.Image, width, height float64) (w, h float64, er
 		return 0, 0, fmt.Errorf("%s: the image has more than %d pixels", where, maxImagePixels)
 	}
 	scale := min(width/float64(b.Dx()), height/float64(b.Dy()))
-	return float64(b.Dx()) * scale, float64(b.Dy()) * scale, nil
+	w, h = float64(b.Dx())*scale, float64(b.Dy())*scale
+	if w < 1 || h < 1 {
+		return 0, 0, fmt.Errorf("%s: too narrow or too flat to be seen", where)
+	}
+	return w, h, nil
 }
 
 // layout is the state of one Layout.
@@ -493,14 +529,10 @@ func Layout(r Record, opts Options) (pages [][2]float64, marks []stamp.Mark, err
 
 	// What every page has: a footer, and on later pages the title above.
 	title := r.Title
-	if clean(title) == nil {
+	if nothing(title) {
 		title = opts.Labels.Title
 	}
 	running, err := l.running.oneLine("title", l.width, title)
-	if err != nil {
-		return nil, nil, err
-	}
-	footer, err := l.running.oneLine("footer", footerShare*l.width, opts.Footer)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -510,7 +542,27 @@ func Layout(r Record, opts Options) (pages [][2]float64, marks []stamp.Mark, err
 	p := &pager{top: h - margin, later: h - margin - line - 4.5 - 10, bottom: rule + 0.5 + 10}
 	p.place(l.blocks)
 
+	// The page labels are set in full, and the footer's text has what the
+	// widest of them leaves, the same on every page.
 	of := len(p.sheets)
+	numbers := make([]string, of)
+	widest := 0.0
+	for i := range numbers {
+		number, w, err := l.running.line("page label", opts.Labels.Page(i+1, of))
+		if err != nil {
+			return nil, nil, err
+		}
+		numbers[i], widest = number, max(widest, w)
+	}
+	if widest > l.width/2 {
+		return nil, nil, fmt.Errorf("page label: %.0f points wide, more than half of the %.0f between the margins", widest, l.width)
+	}
+	footerWidth := min(footerShare*l.width, l.width-widest-gutter)
+	footer, err := l.running.oneLine("footer", footerWidth, opts.Footer)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	for i, s := range p.sheets {
 		if i > 0 {
 			cell{x: l.left, width: l.width, style: &l.running, text: running}.put(s, h-margin)
@@ -518,13 +570,8 @@ func Layout(r Record, opts Options) (pages [][2]float64, marks []stamp.Mark, err
 			s.fill(l.left, y-0.5, l.right, y, hairline)
 		}
 		s.fill(l.left, rule, l.right, rule+0.5, hairline)
-		cell{x: l.left, width: footerShare * l.width, style: &l.running, text: footer}.put(s, margin+line)
-		x := l.left + footerShare*l.width + gutter
-		number, err := l.running.oneLine("page label", l.right-x, opts.Labels.Page(i+1, of))
-		if err != nil {
-			return nil, nil, err
-		}
-		cell{x: x, width: l.right - x, style: &l.running, text: number, align: stamp.Right}.put(s, margin+line)
+		cell{x: l.left, width: footerWidth, style: &l.running, text: footer}.put(s, margin+line)
+		cell{x: l.right - widest, width: widest, style: &l.running, text: numbers[i], align: stamp.Right}.put(s, margin+line)
 
 		pages = append(pages, [2]float64{w, h})
 		for _, m := range s.marks {
@@ -549,7 +596,7 @@ func (l *layout) head(r Record) error {
 		logoH, width = h, l.width-w-12
 	}
 	source := r.Title
-	if clean(source) == nil {
+	if nothing(source) {
 		source = l.opts.Labels.Title
 	}
 	title, err := l.title.wrap("title", width, source)
@@ -683,7 +730,11 @@ func (l *layout) card(where string, s Signer) (*block, error) {
 	// The role and the contact share a line.
 	var about []string
 	for _, part := range []struct{ where, text string }{{", role", s.Role}, {", contact", s.Contact}} {
-		text := strings.Join(clean(part.text), " ")
+		lines, err := clean(part.text)
+		if err != nil {
+			return nil, fmt.Errorf("%s%s: %w", where, part.where, err)
+		}
+		text := strings.Join(lines, " ")
 		if text == "" {
 			continue
 		}
@@ -693,7 +744,7 @@ func (l *layout) card(where string, s Signer) (*block, error) {
 		about = append(about, text)
 	}
 	separator := " · "
-	if _, err := draw.Break(l.label.text(separator), math.Inf(1)); err != nil {
+	if _, err := draw.Width(l.label.text(), separator); err != nil {
 		separator = " - "
 	}
 	lines, err := l.label.wrap(where+", role and contact", width, strings.Join(about, separator))
