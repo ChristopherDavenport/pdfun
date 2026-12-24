@@ -69,6 +69,18 @@ func without(b []byte, marker byte) []byte {
 	return append(out, b...)
 }
 
+// before puts parts before the last marker of a kind.
+func before(b []byte, marker byte, parts ...[]byte) []byte {
+	i := bytes.LastIndex(b, []byte{0xFF, marker})
+	return slices.Concat(b[:i], slices.Concat(parts...), b[i:])
+}
+
+// first returns the first segment of a file of a kind.
+func first(b []byte, marker byte) []byte {
+	b = b[bytes.Index(b, []byte{0xFF, marker}):]
+	return b[:2+int(binary.BigEndian.Uint16(b[2:]))]
+}
+
 // exif is an Exif segment that gives an orientation, among other things.
 func exif(order binary.AppendByteOrder, orientation uint16) []byte {
 	b := []byte("II*\x00")
@@ -149,7 +161,7 @@ func TestOnlyThePicture(t *testing.T) {
 		t.Errorf("%d bytes of a file of %d", len(clean), len(b))
 	}
 	// The picture's own bytes are not touched.
-	at := bytes.Index(b, []byte{0xFF, 0xDB})
+	at := bytes.Index(b, []byte{0xFF, 0xDA})
 	if !bytes.HasSuffix(clean, b[at:]) {
 		t.Error("the picture's data are not the file's")
 	}
@@ -176,6 +188,10 @@ func TestColours(t *testing.T) {
 		{"named R, G and B", rgb, 0},
 		{"named so, with JFIF", after(rgb, jfif), 1},
 		{"named so, but Adobe YCbCr", after(rgb, adobe(1)), 1},
+		{"Adobe twice", after(bare, adobe(1), adobe(0)), 0},
+		{"short JFIF", after(bare, segment(0xE0, "JFIF\x00\x01\x01"), adobe(0)), 0},
+		{"JFIF after the picture", before(after(bare, adobe(0)), 0xD9, jfif), 0},
+		{"YCCK by another number", after(cmyk, adobe(1)), 2},
 		{"CMYK", after(cmyk, adobe(0)), 0},
 		{"YCCK", after(cmyk, adobe(2)), 2},
 	} {
@@ -183,6 +199,10 @@ func TestColours(t *testing.T) {
 			data := parse(t, tt.file).Data()
 			if want := adobe(tt.transform); !bytes.HasPrefix(data[2:], want) || bytes.Count(data, []byte("Adobe")) != 1 || bytes.Contains(data, []byte("JFIF")) {
 				t.Errorf("starts with %q, want %q", data[:18], want)
+			}
+			// At shows what the marker says.
+			if _, ycc := decode(t, data).(*image.YCbCr); ycc != (tt.transform == 1) {
+				t.Errorf("decoded as YCbCr: %v", ycc)
 			}
 		})
 	}
@@ -283,6 +303,25 @@ func TestErrors(t *testing.T) {
 	frameLen := 2 + int(binary.BigEndian.Uint16(b[frame+2:]))
 	scan := bytes.Index(progressive, []byte{0xFF, 0xDA})
 	next := scan + 4 + bytes.IndexByte(progressive[scan+4:], 0xFF)
+	// One coefficient of one component in each scan.
+	acTable := first(progressive[scan:], 0xC4)
+	many := slices.Concat(progressive[:next], acTable)
+	for i := range 100 {
+		k := byte(i%50 + 1)
+		id := progressive[bytes.Index(progressive, []byte{0xFF, 0xC2})+10+3*(i/50)]
+		many = append(append(many, segment(0xDA, string([]byte{1, id, acTable[4] & 0xF, k, k, 0}))...), 0)
+	}
+	// Components one after another, each scan of the same coded data: what is
+	// wrong is found before they are decoded. All use quantisation table 0.
+	apart := edited(edited(b, 0xC0, 15, 0), 0xC0, 18, 0)
+	apart = apart[:bytes.Index(apart, []byte{0xFF, 0xDA})]
+	second := 0
+	for i := range 3 {
+		second = [3]int{second, len(apart), second}[i]
+		id := b[frame+10+3*i]
+		apart = append(append(apart, segment(0xDA, string([]byte{1, id, 0, 0, 63, 0}))...), 0)
+	}
+	apart = append(apart, 0xFF, 0xD9)
 	for _, tt := range []struct {
 		name        string
 		file        []byte
@@ -309,7 +348,19 @@ func TestErrors(t *testing.T) {
 		{"scan of an unknown component", edited(b, 0xDA, 5, 77), "does not have", false},
 		{"segment too short", edited(b, 0xDB, 2, 0, 1), "less than its length", false},
 		{"a component without data", append(slices.Clone(b[:bytes.Index(b, []byte{0xFF, 0xDA})]), "\xFF\xDA\x00\x08\x01\x01\x00\x00\x3F\x00\x00\xFF\xD9"...), "no data for component 2", false},
-		{"many scans", slices.Concat(progressive[:next], bytes.Repeat(progressive[scan:next], 100), progressive[next:]), "more than 100 scans", false},
+		{"no quantisation tables", without(b, 0xDB), "no quantisation table", false},
+		{"no Huffman tables", without(b, 0xC4), "no Huffman table", false},
+		{"one picture after another", before(b, 0xD9, b[bytes.Index(b, []byte{0xFF, 0xDA}):len(b)-2]), "more than one scan", false},
+		{"a progressive picture without its last scan", append(slices.Clone(progressive[:bytes.LastIndex(progressive, []byte{0xFF, 0xDA})]), 0xFF, 0xD9), "without its last scans", false},
+		{"a progressive picture with one scan alone", append(slices.Clone(progressive[:next]), 0xFF, 0xD9), "without its last scans", false},
+		{"a scan again", slices.Concat(progressive[:next], progressive[scan:]), "do not follow", false},
+		{"a Huffman table of too many codes", edited(b, 0xC4, 5, 3), "damaged Huffman", false},
+		{"restart intervals of blocks", after(progressive, segment(0xDD, "\x00\x04")), "restart intervals", true},
+		{"a quantisation table that changes", slices.Concat(apart[:second], segment(0xDB, "\x00"+strings.Repeat("\x07", 64)), apart[second:]), "changes within", false},
+		{"a quantisation table cut short", after(b, segment(0xDB, "\x00\x01")), "damaged quantisation", false},
+		{"two components of one name", edited(b, 0xC0, 13, b[bytes.Index(b, []byte{0xFF, 0xC0})+10]), "damaged frame", false},
+		{"many scans", append(many, 0xFF, 0xD9), "more than 100 scans", false},
+		{"a scan many times", slices.Concat(progressive[:next], bytes.Repeat(progressive[scan:next], 100), progressive[next:]), "do not follow", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m, err := jpg.Parse(tt.file)
@@ -321,6 +372,38 @@ func TestErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTables: of the tables the file defines the data have those that are used,
+// as they are when they are.
+func TestTables(t *testing.T) {
+	for _, name := range []string{"video-001.q50.420.jpeg", "video-001.q50.420.progressive.jpeg"} {
+		b := file(t, name)
+		clean := parse(t, b).Data()
+		quant, huffman := first(b, 0xDB)[4:], first(b, 0xC4)[4:]
+		spoilt := func(table []byte, number byte) string {
+			c := slices.Clone(table[:65])
+			c[0] = number
+			c[9] ^= 0x55
+			return string(c)
+		}
+		unused := slices.Clone(huffman[:17+sum(huffman[1:17])])
+		unused[0] |= 3
+		full := after(b, segment(0xDB, spoilt(quant, 3)+spoilt(quant, 0)), segment(0xC4, string(unused)))
+		full = before(full, 0xDA, segment(0xDB, spoilt(quant, 2)), segment(0xC4, string(unused)))
+		full = before(full, 0xD9, segment(0xDB, spoilt(quant, 0)+spoilt(quant, 1)))
+		if got := parse(t, full).Data(); !bytes.Equal(got, clean) {
+			t.Errorf("%s: %d bytes, want %d", name, len(got), len(clean))
+		}
+	}
+}
+
+func sum(b []byte) int {
+	n := 0
+	for _, c := range b {
+		n += int(c)
+	}
+	return n
 }
 
 // TestCutShort: a file that ends anywhere before the picture does is refused.

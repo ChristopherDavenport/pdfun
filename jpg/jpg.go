@@ -11,21 +11,27 @@
 //	...
 //	mark := stamp.Mark{Page: 1, Rect: rect, Image: photo}
 //
-// What is written is the compressed picture and what is needed to decode it.
-// The rest of the file stays out of the document: Exif, which can hold the
-// place and time a photograph was taken and the camera's serial number, its
-// thumbnail, XMP, comments, and whatever follows the picture, such as a phone's
-// second picture or film. Exif's orientation is applied: a photograph taken
-// with the camera on its side is shown upright, and Bounds is its size so
-// shown. A colour profile stays out too, so colours are the device's, as they
-// are for an image decoded with image/jpeg.
+// What is written is the compressed picture and the tables that decode it. No
+// metadata is: not Exif, which can hold the place and time a photograph was
+// taken and the camera's serial number, nor its thumbnail, XMP, comments, or
+// what follows the picture, such as a phone's second picture or film. Bytes
+// that someone has hidden within the coded picture itself are not looked for.
+// Exif's orientation is applied: a photograph taken with the camera on its side
+// is shown upright, and Bounds is its size so shown.
 //
-// Files are taken to come from strangers. Parse decodes the picture once, so
-// that a file that is damaged or cut short is an error then and not a hole in
-// a signed document. That takes time and memory by the number of pixels, up to
-// about 8 bytes for each, and 16 for those of a progressive file, however short
+// A colour profile stays out too, so colours are the device's, as they are for
+// an image decoded with image/jpeg. For CMYK pictures that matters: PDF readers
+// turn CMYK into the screen's colours each in its own way, and none as At does.
+//
+// Files are taken to come from strangers. A file that decoders are known to
+// read as different pictures is refused, and Parse decodes the picture once, so
+// that one that is damaged or cut short is an error then and not a hole in a
+// signed document. That takes time and memory by the number of pixels, up to
+// about 8 bytes for each, and 24 for those of a progressive file, however short
 // the file is; so Parse refuses more than 2^26 pixels (67 million), or 2^24 of
-// a progressive one, and a caller bounds how many files it reads at once.
+// a progressive one, and a caller bounds how many files it reads at once. The
+// largest photographs of some phones, of 108 or 200 million pixels, have to be
+// made smaller first.
 package jpg
 
 import (
@@ -43,7 +49,8 @@ import (
 // ErrUnsupported is returned, wrapped, for a JPEG file of a kind PDF readers
 // or image/jpeg do not decode: lossless, hierarchical or arithmetic coding,
 // samples of other than 8 bits, two components, four without the Adobe marker
-// that says what they are, and unusual sampling.
+// that says what they are, unusual sampling, and restart intervals in some files
+// that are progressive or hold their components one after another.
 var ErrUnsupported = errors.New("kind of JPEG file not supported")
 
 const (
@@ -173,45 +180,73 @@ const (
 
 var errShort = errors.New("the file is cut short")
 
-// reader takes a JPEG file apart into the segments that are kept.
+// component is a colour component of the frame.
+type component struct {
+	id       byte // in the file; it is written as its place, from 1
+	sampling byte
+	quant    byte // the number of its quantisation table
+	scanned  bool
+	// lacks is how many low bits of each coefficient the scans of a
+	// progressive file have not given yet, -1 before the first.
+	lacks [64]int8
+}
+
+// tables are the tables that decode a picture, by number, each as it is in a
+// segment. A later one replaces that of its number.
+type tables struct {
+	quant   [4][]byte
+	huffman [2][4][]byte // DC and AC
+	restart []byte       // the restart interval
+}
+
+// reader takes a JPEG file apart and puts the picture together again.
 type reader struct {
-	kept        []byte // the segments of the picture, without SOI and EOI
+	out         []byte // the segments of the picture, without SOI and EOI
+	have        tables // as the file has defined them so far
+	written     tables // as out has
 	w, h        int
-	ids         []byte // of the components; nil before the frame header
-	scanned     []bool // which of them a scan has held
+	components  []component // nil before the frame header
+	frameMarker byte
 	scans       int
-	progressive bool
 	jfif, adobe bool
 	transform   byte // of the Adobe marker
 	orientation int  // 0 until Exif says
 }
 
-// read finds the picture in the file and copies it, with an Adobe marker of
-// its own in place of the marks that say how its colours are stored, on which
-// readers do not agree when two of them differ.
+func (r *reader) progressive() bool { return r.frameMarker == sof2 }
+
+// read finds the picture in the file and writes it anew: the coded data as they
+// are, with the tables each scan uses, and an Adobe marker in place of the
+// marks that say how colours are stored, on which readers do not agree when
+// two of them differ.
 func read(file []byte) (*Image, error) {
 	if len(file) < 2 || file[0] != 0xFF || file[1] != soi {
 		return nil, errors.New("not a JPEG file")
 	}
-	r := &reader{kept: make([]byte, 0, len(file))}
+	r := &reader{out: make([]byte, 0, len(file))}
 	if err := r.segments(file[2:]); err != nil {
 		return nil, err
 	}
 	if r.scans == 0 {
 		return nil, errors.New("no picture in the file")
 	}
-	for i, done := range r.scanned {
-		if !done {
+	for i, c := range r.components {
+		if !c.scanned {
 			return nil, fmt.Errorf("no data for component %d", i+1)
+		}
+		// Decoders guess at what is missing, each in its own way.
+		if r.progressive() && c.lacks != [64]int8{} {
+			return nil, errors.New("a progressive picture without its last scans")
 		}
 	}
 
 	data := []byte{0xFF, soi}
-	switch len(r.ids) {
+	switch len(r.components) {
 	case 3:
-		// As libjpeg decides, and image/jpeg.
+		// As libjpeg decides.
 		ycc := byte(1)
-		if !r.jfif && (r.adobe && r.transform == 0 || !r.adobe && string(r.ids) == "RGB") {
+		named := r.components[0].id == 'R' && r.components[1].id == 'G' && r.components[2].id == 'B'
+		if !r.jfif && (r.adobe && r.transform == 0 || !r.adobe && named) {
 			ycc = 0
 		}
 		data = appendAdobe(data, ycc)
@@ -221,19 +256,23 @@ func read(file []byte) (*Image, error) {
 		}
 		data = appendAdobe(data, min(r.transform, 1)*2)
 	}
-	data = append(append(data, r.kept...), 0xFF, eoi)
+	data = append(append(data, r.out...), 0xFF, eoi)
 	return &Image{
 		data: slices.Clip(data), w: r.w, h: r.h,
-		components: len(r.ids), orientation: max(r.orientation, 1),
+		components: len(r.components), orientation: max(r.orientation, 1),
 	}, nil
 }
 
 // appendAdobe appends the APP14 segment that says how colours are stored: 0
 // for RGB and CMYK as they are, 1 for YCbCr, 2 for YCCK.
 func appendAdobe(b []byte, transform byte) []byte {
-	b = append(b, 0xFF, app14, 0, 14)
-	b = append(b, "Adobe"...)
-	return append(b, 0, 100, 0, 0, 0, 0, transform)
+	return appendSegment(b, app14, append([]byte("Adobe\x00\x64\x00\x00\x00\x00"), transform))
+}
+
+// appendSegment appends a segment. No body here is longer than a segment holds.
+func appendSegment(b []byte, marker byte, body []byte) []byte {
+	b = binary.BigEndian.AppendUint16(append(b, 0xFF, marker), uint16(len(body)+2))
+	return append(b, body...)
 }
 
 // segments reads the segments of the file after its first marker, up to the
@@ -270,20 +309,25 @@ func (r *reader) segments(b []byte) error {
 		if n > len(b) {
 			return errShort
 		}
-		segment, body := b[:n], b[2:n]
+		body := b[2:n]
 		b = b[n:]
 
+		var err error
 		switch {
 		case marker >= app0 && marker <= app15:
 			r.application(marker, body)
-			continue
 		case marker == com:
-			continue
-		case marker == dqt, marker == dht, marker == dri:
-		case marker == sof0, marker == sof1, marker == sof2:
-			if err := r.frame(marker, body); err != nil {
-				return err
+		case marker == dqt:
+			err = r.quantTables(body)
+		case marker == dht:
+			err = r.huffmanTables(body)
+		case marker == dri:
+			if len(body) != 2 {
+				return errors.New("damaged restart interval")
 			}
+			r.have.restart = body
+		case marker == sof0, marker == sof1, marker == sof2:
+			err = r.frame(marker, body)
 		case marker == sos:
 			if err := r.scan(body); err != nil {
 				return err
@@ -292,39 +336,77 @@ func (r *reader) segments(b []byte) error {
 			if err != nil {
 				return err
 			}
-			r.keep(marker, segment)
-			r.kept = append(r.kept, b[:end]...)
+			r.out = append(r.out, b[:end]...)
 			b = b[end:]
-			continue
 		case marker > sof2 && marker <= sof15 && marker != jpgn, marker == dac:
-			return fmt.Errorf("lossless, hierarchical or arithmetic coding (marker %#x): %w", marker, ErrUnsupported)
+			err = fmt.Errorf("lossless, hierarchical or arithmetic coding (marker %#x): %w", marker, ErrUnsupported)
 		default:
-			return fmt.Errorf("unexpected marker %#x", marker)
+			err = fmt.Errorf("unexpected marker %#x", marker)
 		}
-		r.keep(marker, segment)
+		if err != nil {
+			return err
+		}
 	}
 }
 
-func (r *reader) keep(marker byte, segment []byte) {
-	r.kept = append(append(r.kept, 0xFF, marker), segment...)
-}
-
 // application reads what matters of an application's segment: how colours are
-// stored and which way is up. The first that says so counts.
+// stored and which way is up. Decoders have made up their minds by the first
+// scan; of two Adobe markers they take the last, and of two of Exif the first.
 func (r *reader) application(marker byte, b []byte) {
 	switch {
-	case marker == app0 && bytes.HasPrefix(b, []byte("JFIF\x00")):
+	case r.scans > 0:
+	case marker == app0 && len(b) >= 14 && bytes.HasPrefix(b, []byte("JFIF\x00")):
 		r.jfif = true
-	case marker == app14 && len(b) >= 12 && bytes.HasPrefix(b, []byte("Adobe")) && !r.adobe:
+	case marker == app14 && len(b) >= 12 && bytes.HasPrefix(b, []byte("Adobe")):
 		r.adobe, r.transform = true, b[11]
 	case marker == app1 && bytes.HasPrefix(b, []byte("Exif\x00\x00")) && r.orientation == 0:
 		r.orientation = exifOrientation(b[6:])
 	}
 }
 
+// quantTables reads quantisation tables, each of 64 numbers of 8 or 16 bits.
+func (r *reader) quantTables(b []byte) error {
+	for len(b) > 0 {
+		n := 1 + 64*(1+int(b[0]>>4))
+		if b[0]>>4 > 1 || b[0]&0xF > 3 || n > len(b) {
+			return errors.New("damaged quantisation table")
+		}
+		r.have.quant[b[0]&0xF] = b[:n]
+		b = b[n:]
+	}
+	return nil
+}
+
+// huffmanTables reads Huffman tables: how many codes there are of each length
+// up to 16 bits, and what they stand for.
+func (r *reader) huffmanTables(b []byte) error {
+	for len(b) > 0 {
+		if len(b) < 17 || b[0]>>4 > 1 || b[0]&0xF > 3 {
+			return errors.New("damaged Huffman table")
+		}
+		// Codes are given in order, and none is all ones: a table that needs
+		// more than there are is one that libjpeg refuses.
+		n, code, fits := 17, 0, true
+		for i, count := range b[1:17] {
+			code = code<<1 + int(count)
+			n += int(count)
+			fits = fits && code < 2<<i
+		}
+		if !fits || n == 17 || n > 17+256 || n > len(b) {
+			return errors.New("damaged Huffman table")
+		}
+		if class := b[0] >> 4; class == 0 && slices.Max(b[17:n]) > 15 {
+			return errors.New("damaged Huffman table")
+		}
+		r.have.huffman[b[0]>>4][b[0]&0xF] = b[:n]
+		b = b[n:]
+	}
+	return nil
+}
+
 // frame reads the frame header.
 func (r *reader) frame(marker byte, b []byte) error {
-	if r.ids != nil {
+	if r.components != nil {
 		return errors.New("more than one frame")
 	}
 	if len(b) < 6 || len(b) != 6+3*int(b[5]) {
@@ -337,9 +419,9 @@ func (r *reader) frame(marker byte, b []byte) error {
 	if r.w == 0 || r.h == 0 {
 		return errors.New("the picture is empty, or does not say its height")
 	}
-	r.progressive = marker == sof2
+	r.frameMarker = marker
 	limit := maxPixels
-	if r.progressive {
+	if r.progressive() {
 		limit = maxProgressivePixels
 	}
 	if r.w*r.h > limit {
@@ -348,30 +430,156 @@ func (r *reader) frame(marker byte, b []byte) error {
 	if n := b[5]; n != 1 && n != 3 && n != 4 {
 		return fmt.Errorf("%d components: %w", n, ErrUnsupported)
 	}
-	for c := b[6:]; len(c) > 0; c = c[3:] {
-		r.ids = append(r.ids, c[0])
+	for c := range slices.Chunk(b[6:], 3) {
+		if r.component(c[0]) >= 0 || c[2] > 3 {
+			return errors.New("damaged frame header")
+		}
+		r.components = append(r.components, component{id: c[0], sampling: c[1], quant: c[2]})
 	}
-	r.scanned = make([]bool, len(r.ids))
+	for i := range r.components {
+		for k := range r.components[i].lacks {
+			r.components[i].lacks[k] = -1
+		}
+	}
 	return nil
 }
 
-// scan reads a scan header.
+// component returns the place of the component with an id, or -1.
+func (r *reader) component(id byte) int {
+	return slices.IndexFunc(r.components, func(c component) bool { return c.id == id })
+}
+
+// writeFrame writes the frame header.
+func (r *reader) writeFrame() {
+	b := binary.BigEndian.AppendUint16([]byte{8}, uint16(r.h))
+	b = append(binary.BigEndian.AppendUint16(b, uint16(r.w)), byte(len(r.components)))
+	for i, c := range r.components {
+		b = append(b, byte(i+1), c.sampling, c.quant)
+	}
+	r.out = appendSegment(r.out, r.frameMarker, b)
+}
+
+// scan reads a scan header, and writes it after the tables it needs.
 func (r *reader) scan(b []byte) error {
-	if r.ids == nil {
+	if r.components == nil {
 		return errors.New("a scan before the frame header")
 	}
 	if r.scans++; r.scans > maxScans {
 		return fmt.Errorf("more than %d scans", maxScans)
 	}
-	if len(b) < 1 || len(b) != 4+2*int(b[0]) {
+	if len(b) < 1 || len(b) != 4+2*int(b[0]) || b[0] < 1 || int(b[0]) > len(r.components) {
 		return errors.New("damaged scan header")
 	}
-	for c := b[1 : len(b)-3]; len(c) > 0; c = c[2:] {
-		i := bytes.IndexByte(r.ids, c[0])
-		if i < 0 {
-			return errors.New("a scan of a component the frame does not have")
+	header := []byte{b[0]}
+	var which []int // the components it holds
+	for c := range slices.Chunk(b[1:len(b)-3], 2) {
+		i := r.component(c[0])
+		if i < 0 || slices.Contains(which, i) {
+			return errors.New("a scan of a component the frame does not have, or twice of one")
 		}
-		r.scanned[i] = true
+		if c[1]>>4 > 3 || c[1]&0xF > 3 {
+			return errors.New("damaged scan header")
+		}
+		which = append(which, i)
+		header = append(header, byte(i+1), c[1])
+	}
+	dc, ac := true, true // whether it holds such coefficients in Huffman codes
+	if r.progressive() {
+		first, last, high, low := b[len(b)-3], b[len(b)-2], b[len(b)-1]>>4, b[len(b)-1]&0xF
+		if err := r.refine(which, first, last, high, low); err != nil {
+			return err
+		}
+		dc, ac = first == 0 && high == 0, first > 0
+		header = append(header, b[len(b)-3:]...)
+	} else {
+		for _, i := range which {
+			if r.components[i].scanned {
+				// Some decoders show the first, others the last.
+				return errors.New("more than one scan of a component")
+			}
+		}
+		header = append(header, 0, 63, 0)
+	}
+
+	for _, i := range which {
+		c := &r.components[i]
+		if c.scanned {
+			continue // decoders keep to the table of its first scan
+		}
+		c.scanned = true
+		table, written := r.have.quant[c.quant], &r.written.quant[c.quant]
+		switch {
+		case table == nil:
+			return fmt.Errorf("no quantisation table %d", c.quant)
+		case bytes.Equal(table, *written):
+			continue
+		case *written != nil:
+			// Some decoders use the first for all, others the last.
+			return fmt.Errorf("quantisation table %d changes within the picture", c.quant)
+		}
+		r.out = appendSegment(r.out, dqt, table)
+		*written = table
+	}
+	if r.scans == 1 {
+		r.writeFrame()
+	}
+	for k, i := range which {
+		uses := header[2+2*k]
+		if dc {
+			if err := r.useHuffman(0, uses>>4); err != nil {
+				return fmt.Errorf("component %d: %w", i+1, err)
+			}
+		}
+		if ac {
+			if err := r.useHuffman(1, uses&0xF); err != nil {
+				return fmt.Errorf("component %d: %w", i+1, err)
+			}
+		}
+	}
+	if c := r.components[which[0]]; len(which) == 1 && len(r.components) > 1 && c.sampling != 0x11 &&
+		len(r.have.restart) > 0 && [2]byte(r.have.restart) != [2]byte{} {
+		return fmt.Errorf("restart intervals in a scan of one component that is not subsampled: %w", ErrUnsupported) // by image/jpeg
+	}
+	if !bytes.Equal(r.have.restart, r.written.restart) {
+		r.out = appendSegment(r.out, dri, r.have.restart)
+		r.written.restart = r.have.restart
+	}
+	r.out = appendSegment(r.out, sos, header)
+	return nil
+}
+
+// useHuffman writes a Huffman table that a scan uses, unless it is written.
+func (r *reader) useHuffman(class, number byte) error {
+	table, written := r.have.huffman[class][number], &r.written.huffman[class][number]
+	if table == nil {
+		return fmt.Errorf("no Huffman table %d", number)
+	}
+	if !bytes.Equal(table, *written) {
+		r.out = appendSegment(r.out, dht, table)
+		*written = table
+	}
+	return nil
+}
+
+// refine records what a scan of a progressive picture gives of the coefficients
+// from first to last of the components: their bits down to low, of which those
+// above high have been given before.
+func (r *reader) refine(which []int, first, last, high, low byte) error {
+	if last > 63 || first > last || first == 0 && last != 0 || first > 0 && len(which) != 1 || high != 0 && high != low+1 {
+		return errors.New("damaged scan header")
+	}
+	before := int8(high)
+	if high == 0 {
+		before = -1
+	}
+	for _, i := range which {
+		lacks := r.components[i].lacks[first : last+1]
+		for k := range lacks {
+			if lacks[k] != before {
+				return errors.New("a progressive picture whose scans do not follow each other")
+			}
+			lacks[k] = int8(low)
+		}
 	}
 	return nil
 }

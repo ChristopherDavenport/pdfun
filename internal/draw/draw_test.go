@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"math"
 	"os"
 	"slices"
@@ -691,5 +692,21 @@ func TestJPEGTurned(t *testing.T) {
 				t.Errorf("orientation %d: pixel %v is drawn at %d, %d, where the picture has %v, not %v", orientation, p, x, y, got, want)
 			}
 		}
+	}
+}
+
+// TestLargeJPEG: a picture may be larger than one written as its pixels.
+func TestLargeJPEG(t *testing.T) {
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 4100, 4100)), nil); err != nil {
+		t.Fatal(err)
+	}
+	m, err := jpg.Parse(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, u := document(t)
+	if err := New(u).Form(10, 10).Image(m, [4]float64{0, 0, 10, 10}); err != nil {
+		t.Error(err)
 	}
 }
