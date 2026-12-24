@@ -301,6 +301,7 @@ func TestErrors(t *testing.T) {
 	b, progressive := file(t, "video-001.q50.420.jpeg"), file(t, "video-001.q50.420.progressive.jpeg")
 	frame := bytes.Index(b, []byte{0xFF, 0xC0})
 	frameLen := 2 + int(binary.BigEndian.Uint16(b[frame+2:]))
+	sos := bytes.Index(b, []byte{0xFF, 0xDA})
 	scan := bytes.Index(progressive, []byte{0xFF, 0xDA})
 	next := scan + 4 + bytes.IndexByte(progressive[scan+4:], 0xFF)
 	// One coefficient of one component in each scan.
@@ -357,6 +358,12 @@ func TestErrors(t *testing.T) {
 		{"a Huffman table of too many codes", edited(b, 0xC4, 5, 3), "damaged Huffman", false},
 		{"restart intervals of blocks", after(progressive, segment(0xDD, "\x00\x04")), "restart intervals", true},
 		{"a quantisation table that changes", slices.Concat(apart[:second], segment(0xDB, "\x00"+strings.Repeat("\x07", 64)), apart[second:]), "changes within", false},
+		{"a Huffman table with a code of all ones", after(b, segment(0xC4, "\x03\x02"+strings.Repeat("\x00", 15)+"\x00\x01")), "damaged Huffman", false},
+		{"a Huffman table of DC values over 15", after(b, segment(0xC4, "\x03\x01"+strings.Repeat("\x00", 15)+"\x10")), "damaged Huffman", false},
+		{"too wide", edited(b, 0xC0, 5, 0, 16, 0xFF, 0xFF), "more than 65500 pixels on a side", false},
+		{"components of a scan in another order", edited(b, 0xDA, 5, b[sos+7], b[sos+6], b[sos+5], b[sos+8]), "not in its order", false},
+		{"bits beyond those there are", edited(progressive, 0xDA, 13, 14), "damaged scan", false},
+		{"AC values before DC", slices.Concat(progressive[:scan], acTable, segment(0xDA, string([]byte{1, progressive[scan+5], acTable[4] & 0xF, 1, 63, 0})), []byte{0}, progressive[scan:]), "does not start with its DC", false},
 		{"a quantisation table cut short", after(b, segment(0xDB, "\x00\x01")), "damaged quantisation", false},
 		{"two components of one name", edited(b, 0xC0, 13, b[bytes.Index(b, []byte{0xFF, 0xC0})+10]), "damaged frame", false},
 		{"many scans", append(many, 0xFF, 0xD9), "more than 100 scans", false},
@@ -392,9 +399,28 @@ func TestTables(t *testing.T) {
 		full := after(b, segment(0xDB, spoilt(quant, 3)+spoilt(quant, 0)), segment(0xC4, string(unused)))
 		full = before(full, 0xDA, segment(0xDB, spoilt(quant, 2)), segment(0xC4, string(unused)))
 		full = before(full, 0xD9, segment(0xDB, spoilt(quant, 0)+spoilt(quant, 1)))
+		if strings.Contains(name, "progressive") { // after the first scan of all
+			full = before(full, 0xDA, segment(0xDB, spoilt(quant, 0)))
+		}
 		if got := parse(t, full).Data(); !bytes.Equal(got, clean) {
 			t.Errorf("%s: %d bytes, want %d", name, len(got), len(clean))
 		}
+	}
+}
+
+// TestScans: what a scan's header says that means nothing is not kept, and a
+// restart interval is where it changes.
+func TestScans(t *testing.T) {
+	grey := corners(t)
+	if got := parse(t, edited(grey, 0xDA, 7, 1, 2, 3)).Data(); !bytes.Equal(got, parse(t, grey).Data()) {
+		t.Error("a sequential scan's bounds are kept")
+	}
+	b := file(t, "video-005.gray.q50.2x2.progressive.jpeg")
+	// Longer than the picture, so that there are no restarts.
+	one, two := segment(0xDD, "\xFF\xFF"), segment(0xDD, "\xFF\xFE")
+	data := parse(t, before(after(b, one), 0xDA, two)).Data()
+	if i, j := bytes.Index(data, one), bytes.Index(data, two); i < 0 || j < i || bytes.LastIndex(data, []byte{0xFF, 0xDA}) != j+len(two) {
+		t.Errorf("restart intervals at %d and %d", i, j)
 	}
 }
 

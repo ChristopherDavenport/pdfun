@@ -23,10 +23,16 @@
 // an image decoded with image/jpeg. For CMYK pictures that matters: PDF readers
 // turn CMYK into the screen's colours each in its own way, and none as At does.
 //
-// Files are taken to come from strangers. A file that decoders are known to
-// read as different pictures is refused, and Parse decodes the picture once, so
-// that one that is damaged or cut short is an error then and not a hole in a
-// signed document. That takes time and memory by the number of pixels, up to
+// Parse refuses a file whose segments decoders are known to read in different
+// ways, and decodes the picture once, so that one that is damaged or cut short
+// is an error then and not a hole in a signed document. It does not look for
+// coded data made to be read differently: someone who sets out to can make a
+// file that is one picture in one PDF reader and another in the next. Where
+// that matters, as with a picture from someone who may later dispute what was
+// signed, decode it with image/jpeg and use that image: its pixels are the same
+// to every reader, for a larger file.
+//
+// Decoding takes time and memory by the number of pixels, up to
 // about 8 bytes for each, and 24 for those of a progressive file, however short
 // the file is; so Parse refuses more than 2^26 pixels (67 million), or 2^24 of
 // a progressive one, and a caller bounds how many files it reads at once. The
@@ -56,6 +62,7 @@ var ErrUnsupported = errors.New("kind of JPEG file not supported")
 const (
 	maxPixels            = 1 << 26
 	maxProgressivePixels = 1 << 24 // decoding holds every coefficient
+	maxSide              = 65500   // libjpeg's
 	// maxScans bounds the passes over the picture, each of which may take few
 	// bytes in a progressive file. Encoders make about ten.
 	maxScans = 100
@@ -427,6 +434,9 @@ func (r *reader) frame(marker byte, b []byte) error {
 	if r.w*r.h > limit {
 		return fmt.Errorf("the picture has more than %d pixels", limit)
 	}
+	if max(r.w, r.h) > maxSide {
+		return fmt.Errorf("the picture has more than %d pixels on a side", maxSide)
+	}
 	if n := b[5]; n != 1 && n != 3 && n != 4 {
 		return fmt.Errorf("%d components: %w", n, ErrUnsupported)
 	}
@@ -474,8 +484,8 @@ func (r *reader) scan(b []byte) error {
 	var which []int // the components it holds
 	for c := range slices.Chunk(b[1:len(b)-3], 2) {
 		i := r.component(c[0])
-		if i < 0 || slices.Contains(which, i) {
-			return errors.New("a scan of a component the frame does not have, or twice of one")
+		if i < 0 || len(which) > 0 && i <= which[len(which)-1] {
+			return errors.New("a scan of components the frame does not have, or not in its order")
 		}
 		if c[1]>>4 > 3 || c[1]&0xF > 3 {
 			return errors.New("damaged scan header")
@@ -565,7 +575,7 @@ func (r *reader) useHuffman(class, number byte) error {
 // from first to last of the components: their bits down to low, of which those
 // above high have been given before.
 func (r *reader) refine(which []int, first, last, high, low byte) error {
-	if last > 63 || first > last || first == 0 && last != 0 || first > 0 && len(which) != 1 || high != 0 && high != low+1 {
+	if last > 63 || first > last || first == 0 && last != 0 || first > 0 && len(which) != 1 || high != 0 && high != low+1 || low > 13 {
 		return errors.New("damaged scan header")
 	}
 	before := int8(high)
@@ -573,6 +583,9 @@ func (r *reader) refine(which []int, first, last, high, low byte) error {
 		before = -1
 	}
 	for _, i := range which {
+		if first > 0 && r.components[i].lacks[0] < 0 {
+			return errors.New("a progressive picture that does not start with its DC values")
+		}
 		lacks := r.components[i].lacks[first : last+1]
 		for k := range lacks {
 			if lacks[k] != before {
