@@ -40,14 +40,14 @@ import (
 // (endchar as seac).
 var ErrUnsupported = errors.New("font format not supported")
 
-// ErrNotEmbeddable is returned by Parse, wrapped, for a font whose licence
+// ErrNotEmbeddable is returned by Parse and ParseIndex, wrapped, for a font whose licence
 // forbids embedding its outlines: the OS/2 table's fsType has "Restricted
 // License embedding" as its only embedding permission, or, in a version 3 or
 // later table, has "Bitmap embedding only" set.
 var ErrNotEmbeddable = errors.New("the font's licence does not permit embedding")
 
 // Font is a parsed font with glyf or CFF outlines. It is safe for concurrent
-// use, and nothing it says changes after Parse.
+// use, and nothing it says changes.
 type Font struct {
 	data  []byte // the whole file
 	start int    // where in it the font's table directory is

@@ -90,10 +90,10 @@ func readDirectory(data []byte, start int) (directory, error) {
 	}
 	n := int(be16(data, start+4))
 	records := start + sfntHeaderLen
-	end := records + sfntRecordLen*n
-	if len(data) < end {
+	if n > (len(data)-records)/sfntRecordLen {
 		return nil, errors.New("font: table directory too short")
 	}
+	end := records + sfntRecordLen*n
 	d := make(directory, n)
 	spans := append(make([][2]uint64, 0, n+1), [2]uint64{uint64(start), uint64(end)})
 	for i := range n {

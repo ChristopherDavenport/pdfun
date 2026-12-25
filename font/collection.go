@@ -23,8 +23,9 @@ const (
 // Names returns the PostScript names of the fonts in a font file, as
 // [Font.Name] gives them: of those in a collection in the order of the file,
 // or the one of a file that is no collection. The place of a name is the index
-// that [ParseIndex] takes. Little more than the names is read, so that a font
-// is named here may not mean that ParseIndex reads it.
+// that [ParseIndex] takes. Little more than the names is read, so ParseIndex may
+// refuse a font that is named here. When the name of one font cannot be read for
+// damage, Names returns an error, though ParseIndex may read the others.
 //
 // Fonts of a collection mostly share their glyphs, and differ in which they
 // use. Those of Noto Sans CJK, for one, are for Japanese, Korean and Chinese

@@ -11,10 +11,11 @@ const (
 	maxNameLen       = 63 // OpenType's limit for a PostScript name
 	fallbackName     = "Font"
 	// A font names itself in a few records, once for a platform and language.
-	// What a damaged one can have this package decode is bounded: so many
-	// records, and so many bytes of each.
-	maxNameRecords = 100
-	maxNameBytes   = 1024
+	// What a damaged one can have this package decode, for each font of a
+	// collection, is bounded: so many records, and so many bytes of each,
+	// which is twice what the longest name takes.
+	maxNameRecords = 32
+	maxNameBytes   = 256
 )
 
 // readName finds the PostScript name in the name table: the first Windows or

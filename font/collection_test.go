@@ -149,15 +149,21 @@ func TestParseIndexOneFont(t *testing.T) {
 func TestCollectionNoSubsetting(t *testing.T) {
 	whole := rebuild(goregular.TTF, func(tb map[string][]byte) {
 		w16(tb["OS/2"], 8, 0x0100)
+		w32(tb["head"], 8, 0x12345678) // the checksum of the file
 		tb["DSIG"] = []byte("\x00\x00\x00\x01\x00\x00\x00\x00")
 	})
-	f, err := font.ParseIndex(buildTTC(testfonts.CJK(), whole), 1)
+	data := buildTTC(testfonts.CJK(), whole)
+	f, err := font.ParseIndex(data, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
+	before := bytes.Clone(data)
 	sub, err := f.Subset(nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !bytes.Equal(data, before) {
+		t.Error("Subset changed the file it was given")
 	}
 	if sum32(sub) != 0xB1B0AFBA {
 		t.Errorf("sums to %#x", sum32(sub))
@@ -286,25 +292,67 @@ func TestCollectionCorrupted(t *testing.T) {
 	t.Logf("%d fonts read and %d refused", read, refused)
 }
 
-// TestNamesBounded: names made to be read for ever are not.
-func TestNamesBounded(t *testing.T) {
-	long := bytes.Repeat([]byte{0, ' '}, 30000)
-	recs := make([]nameRec, 200)
-	for i := range recs {
-		recs[i] = nameRec{3, 1, 6, nil}
-	}
-	recs[150].text = utf16be("Late")
-	table := nameTable(recs...)
-	for i := range recs {
-		if i != 150 {
-			w16(table, 6+12*i+8, len(long))
-			w16(table, 6+12*i+10, len(utf16be("Late")))
+// TestCollectionForms: a collection of version 2, which has where its signature
+// is after the offsets, one that lists a font twice, and one of a font that has
+// both kinds of outlines.
+func TestCollectionForms(t *testing.T) {
+	first, second := renamed(goregular.TTF, "First"), renamed(gobold.TTF, "Second")
+	names := func(data []byte, want ...string) {
+		t.Helper()
+		got, err := font.Names(data)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("Names = %q, %v; want %q", got, err, want)
+		}
+		for i := range got {
+			if f, err := font.ParseIndex(data, i); err != nil || f.Name() != want[i] {
+				t.Errorf("ParseIndex %d: %v", i, err)
+			}
 		}
 	}
-	table = append(table, long...)
-	file := edited(func(tb map[string][]byte) { tb["name"] = table })
-	if names, err := font.Names(file); err != nil || !slices.Equal(names, []string{"Font"}) {
-		t.Errorf("Names = %q, %v", names, err)
+
+	one := buildTTC(first, second)
+	two := slices.Concat(one[:20], []byte("DSIG"), make([]byte, 8), one[20:])
+	two[5] = 2
+	for i := range 2 {
+		start := u32(two, 12+4*i) + 12
+		w32(two, 12+4*i, int64(start))
+		for k := range u16(two, start+4) {
+			rec := start + 12 + 16*k
+			w32(two, rec+8, int64(u32(two, rec+8)+12))
+		}
+	}
+	names(two, "First", "Second")
+
+	twice := buildTTC(first, second, second)
+	copy(twice[20:24], twice[12:16])
+	names(twice, "First", "Second", "First")
+
+	both := rebuild(testfonts.CJK(), func(tb map[string][]byte) { tb["glyf"], tb["loca"] = []byte{1}, []byte{2} })
+	copy(both, "OTTO")
+	if f, err := font.ParseIndex(buildTTC(first, both), 1); err != nil || !f.CFF() {
+		t.Errorf("a font of version OTTO with a glyf table: %v", err)
+	}
+}
+
+// TestNamesBounded: names made to be read for ever are not.
+func TestNamesBounded(t *testing.T) {
+	blank := func(n int) string { return strings.Repeat(" ", n) }
+	many := slices.Repeat([]nameRec{{3, 1, 6, utf16be(blank(9))}}, 32)
+	late := nameRec{3, 1, 6, utf16be("Late")}
+	for _, tt := range []struct {
+		name string
+		recs []nameRec
+		want string
+	}{
+		{"the last that is read", append(slices.Clone(many[1:]), late), "Late"},
+		{"one too many", append(slices.Clone(many), late), "Font"},
+		{"at the start of a long one", []nameRec{{3, 1, 6, utf16be("Name" + blank(20000))}}, "Name"},
+		{"far into a long one", []nameRec{{3, 1, 6, utf16be(blank(200) + "Name")}}, "Font"},
+	} {
+		file := edited(func(tb map[string][]byte) { tb["name"] = nameTable(tt.recs...) })
+		if names, err := font.Names(file); err != nil || !slices.Equal(names, []string{tt.want}) {
+			t.Errorf("%s: Names = %q, %v; want %q", tt.name, names, err, tt.want)
+		}
 	}
 }
 
