@@ -109,7 +109,7 @@ not be found is an error, and `report` says what it was.
 
 PDF viewers judge changes after a signature by rules of their own. This is
 what Microsoft Edge 159 says of files that `verify` and the EU's DSS find
-valid; Acrobat has not been tried:
+valid. Adobe Acrobat agrees on B-LTA; the other two were not tried in it:
 
 - **B-LTA** signatures and their timestamps are unmodified.
 - **B-LT** signatures are invalid, because validation material comes last in

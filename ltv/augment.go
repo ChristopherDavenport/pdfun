@@ -74,8 +74,8 @@ type AugmentOptions struct {
 // All its lookups and the document timestamp share one budget
 // (Options.Budget, Options.MaxFetches).
 //
-// For LTA, the document timestamp comes last: Microsoft Edge, for one, calls
-// a document timestamp invalid when a DSS follows it. What the timestamp
+// For LTA, the document timestamp comes last: Adobe Acrobat and Microsoft Edge
+// call a document timestamp invalid when a DSS follows it. What the timestamp
 // needs is known only from its token, so when the file lacks some of it, as
 // it does when another service made the signature timestamps, Augment adds it
 // to the DSS and asks for a second token, and leaves the first out. Only when
