@@ -350,18 +350,18 @@ func readCFF(b []byte, numGlyphs, upem int) (*cffTable, error) {
 	}
 	tops, at, err := readIndex(b, at)
 	if err != nil {
-		return nil, fmt.Errorf("Top DICT INDEX: %w", err)
+		return nil, fmt.Errorf("the Top DICT INDEX: %w", err)
 	}
 	if names.count != 1 || tops.count != 1 {
 		return nil, fmt.Errorf("%d names and %d Top DICTs, want one font", names.count, tops.count)
 	}
 	_, at, err = readIndex(b, at)
 	if err != nil {
-		return nil, fmt.Errorf("String INDEX: %w", err)
+		return nil, fmt.Errorf("the String INDEX: %w", err)
 	}
 	c := &cffTable{}
 	if c.globals, _, err = readIndex(b, at); err != nil {
-		return nil, fmt.Errorf("Global Subr INDEX: %w", err)
+		return nil, fmt.Errorf("the Global Subr INDEX: %w", err)
 	}
 
 	top, err := c.readTop(tops.item(0))
@@ -445,7 +445,7 @@ func (c *cffTable) readTop(b []byte) (cffTop, error) {
 		return err
 	})
 	if err != nil {
-		return top, fmt.Errorf("Top DICT: %w", err)
+		return top, fmt.Errorf("the Top DICT: %w", err)
 	}
 	return top, nil
 }
@@ -459,7 +459,7 @@ func (fd *cffFD) readPrivate(b []byte, private []int) error {
 	}
 	size, at := private[0], private[1]
 	if size < 0 || size > maxPrivateLen || at < 0 || at > len(b)-size {
-		return fmt.Errorf("Private DICT of %d bytes at %d", size, at)
+		return fmt.Errorf("a Private DICT of %d bytes at %d", size, at)
 	}
 	subrs := 0
 	err := readDict(b[at:at+size], func(op int, args []cffNum, _, entry []byte) error {
@@ -473,17 +473,17 @@ func (fd *cffFD) readPrivate(b []byte, private []int) error {
 		}
 		// The offset is from the start of the Private DICT.
 		if n[0] <= 0 || n[0] > len(b)-at {
-			return fmt.Errorf("Subrs at %d", n[0])
+			return fmt.Errorf("the Subrs at %d", n[0])
 		}
 		subrs = n[0]
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("Private DICT: %w", err)
+		return fmt.Errorf("the Private DICT: %w", err)
 	}
 	if subrs != 0 {
 		if fd.subrs, _, err = readIndex(b, at+subrs); err != nil {
-			return fmt.Errorf("Subrs: %w", err)
+			return fmt.Errorf("the Subrs: %w", err)
 		}
 	}
 	return nil

@@ -2,7 +2,7 @@ module github.com/christopherdavenport/pdfun
 
 go 1.27.0
 
-toolchain go1.27.1
+toolchain go1.27.5
 
 require (
 	github.com/digitorus/pdf v0.3.0

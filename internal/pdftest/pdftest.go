@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/digitorus/pdf"
 	"github.com/digitorus/pdfsign"
 	"github.com/digitorus/pdfsign/verify"
 )
@@ -116,17 +117,18 @@ func (p *PKI) DocTimestamp(t testing.TB, in []byte) []byte {
 // is valid and trusted. Signatures the fixture had already are ignored.
 func (p *PKI) VerifyOurs(t testing.TB, b []byte, want int) {
 	t.Helper()
-	resp, err := verify.VerifyWithOptions(bytes.NewReader(b), int64(len(b)), &verify.VerifyOptions{
-		TrustedRoots:                  p.RootPool,
-		ValidateTimestampCertificates: true,
-		SkipRevocationCheck:           true,
-	})
+	r, err := pdf.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		t.Errorf("pdfsign verify: %v", err)
 		return
 	}
+	signers, _ := verify.VerifySignatures(r, bytes.NewReader(b), int64(len(b)), &verify.VerifyOptions{
+		TrustedRoots:                  p.RootPool,
+		ValidateTimestampCertificates: true,
+		SkipRevocationCheck:           true,
+	})
 	n := 0
-	for i, s := range resp.Signers {
+	for i, s := range signers {
 		if len(s.Certificates) == 0 {
 			continue
 		}
