@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/p12"
+	"github.com/ChristopherDavenport/pdfun/p12"
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
 )
 

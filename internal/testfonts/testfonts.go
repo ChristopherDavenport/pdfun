@@ -9,7 +9,7 @@ import (
 	"encoding/binary"
 	"slices"
 
-	"github.com/christopherdavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/font"
 )
 
 var (

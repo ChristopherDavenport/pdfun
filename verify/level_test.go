@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/dss"
-	"github.com/christopherdavenport/pdfun/internal/pdfsig"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/xref"
-	"github.com/christopherdavenport/pdfun/ltv"
+	"github.com/ChristopherDavenport/pdfun/dss"
+	"github.com/ChristopherDavenport/pdfun/internal/pdfsig"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/ltv"
 	"golang.org/x/crypto/ocsp"
 )
 

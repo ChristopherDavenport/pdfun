@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/christopherdavenport/pdfun/internal/draw"
+	"github.com/ChristopherDavenport/pdfun/internal/draw"
 )
 
 // This file keeps what a line says in the order it is read. Left to itself,

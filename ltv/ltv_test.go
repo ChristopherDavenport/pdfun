@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/dss"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/suite"
+	"github.com/ChristopherDavenport/pdfun/dss"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/suite"
 	"golang.org/x/crypto/ocsp"
 )
 

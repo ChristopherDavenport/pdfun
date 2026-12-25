@@ -8,10 +8,10 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/christopherdavenport/pdfun/audit"
-	"github.com/christopherdavenport/pdfun/internal/testfonts"
-	"github.com/christopherdavenport/pdfun/internal/xref"
-	"github.com/christopherdavenport/pdfun/stamp"
+	"github.com/ChristopherDavenport/pdfun/audit"
+	"github.com/ChristopherDavenport/pdfun/internal/testfonts"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/stamp"
 )
 
 // beside returns the line that stands beside the line of the label, on its

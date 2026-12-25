@@ -16,9 +16,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/christopherdavenport/pdfun/internal/pdfsig"
-	"github.com/christopherdavenport/pdfun/internal/sigfield"
-	"github.com/christopherdavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/internal/pdfsig"
+	"github.com/ChristopherDavenport/pdfun/internal/sigfield"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
 	"github.com/digitorus/pdf"
 )
 

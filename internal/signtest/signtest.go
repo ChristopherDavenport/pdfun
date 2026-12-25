@@ -8,9 +8,9 @@ import (
 	"crypto/x509"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/sign"
-	"github.com/christopherdavenport/pdfun/tsa"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/sign"
+	"github.com/ChristopherDavenport/pdfun/tsa"
 )
 
 // Sign signs in as p's leaf, embedding the intermediate: B-T when

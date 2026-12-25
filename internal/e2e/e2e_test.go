@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/inspect"
-	"github.com/christopherdavenport/pdfun/internal/e2e"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/verify"
+	"github.com/ChristopherDavenport/pdfun/inspect"
+	"github.com/ChristopherDavenport/pdfun/internal/e2e"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/verify"
 )
 
 func read(t *testing.T, b []byte) *inspect.Document {

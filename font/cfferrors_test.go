@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/internal/testfonts"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/internal/testfonts"
 )
 
 // fd3 is an FDSelect of format 3: pairs of first glyph and font DICT, then

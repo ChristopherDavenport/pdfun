@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/geom"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/internal/geom"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
 	"github.com/digitorus/pdf"
 )
 

@@ -1,4 +1,4 @@
-module github.com/christopherdavenport/pdfun
+module github.com/ChristopherDavenport/pdfun
 
 go 1.27.0
 

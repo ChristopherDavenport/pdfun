@@ -21,8 +21,8 @@ import (
 	"golang.org/x/crypto/cryptobyte"
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
 
-	"github.com/christopherdavenport/pdfun/identity"
-	"github.com/christopherdavenport/pdfun/suite"
+	"github.com/ChristopherDavenport/pdfun/identity"
+	"github.com/ChristopherDavenport/pdfun/suite"
 )
 
 // --- Certificates -----------------------------------------------------------

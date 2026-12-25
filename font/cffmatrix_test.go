@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/font"
 	gtcff "github.com/go-text/typesetting/font/cff"
 )
 

@@ -117,11 +117,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/inspect"
-	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/stamp"
-	"github.com/christopherdavenport/pdfun/verify"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/inspect"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/stamp"
+	"github.com/ChristopherDavenport/pdfun/verify"
 )
 
 // Record is what the pages record. A section without entries is left out,

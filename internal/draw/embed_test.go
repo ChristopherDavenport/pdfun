@@ -13,9 +13,9 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/testfonts"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/testfonts"
 	"github.com/digitorus/pdf"
 	"github.com/go-text/typesetting/font/cff"
 	"golang.org/x/image/font/gofont/gomono"

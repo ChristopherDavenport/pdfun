@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/font"
 	xfont "golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/goregular"

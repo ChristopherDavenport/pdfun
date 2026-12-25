@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/christopherdavenport/pdfun/internal/sigfield"
+	"github.com/ChristopherDavenport/pdfun/internal/sigfield"
 	"github.com/digitorus/pdf"
 )
 

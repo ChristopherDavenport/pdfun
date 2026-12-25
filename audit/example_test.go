@@ -6,9 +6,9 @@ import (
 	"log"
 	"os"
 
-	"github.com/christopherdavenport/pdfun/audit"
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/sign"
+	"github.com/ChristopherDavenport/pdfun/audit"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/sign"
 )
 
 // A record of signers with Latin, Arabic and Devanagari names, added to a

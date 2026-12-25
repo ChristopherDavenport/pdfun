@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"github.com/christopherdavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/font"
 	"golang.org/x/text/unicode/norm"
 )
 

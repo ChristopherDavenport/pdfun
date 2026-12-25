@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/pdfsig"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/xref"
-	"github.com/christopherdavenport/pdfun/sign"
-	"github.com/christopherdavenport/pdfun/tsa"
+	"github.com/ChristopherDavenport/pdfun/internal/pdfsig"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/sign"
+	"github.com/ChristopherDavenport/pdfun/tsa"
 )
 
 // signed signs testfile20.pdf as p's leaf with a signature timestamp and

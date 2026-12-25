@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/internal/testfonts"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/internal/testfonts"
 	gtcff "github.com/go-text/typesetting/font/cff"
 	"golang.org/x/image/font/sfnt"
 )

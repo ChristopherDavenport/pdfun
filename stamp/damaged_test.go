@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/sign"
-	"github.com/christopherdavenport/pdfun/stamp"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/sign"
+	"github.com/ChristopherDavenport/pdfun/stamp"
 )
 
 // onePage returns a document with the given page, and objects after it.

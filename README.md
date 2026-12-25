@@ -1,6 +1,6 @@
 # pdfun
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/christopherdavenport/pdfun.svg)](https://pkg.go.dev/github.com/christopherdavenport/pdfun)
+[![Go Reference](https://pkg.go.dev/badge/github.com/ChristopherDavenport/pdfun.svg)](https://pkg.go.dev/github.com/ChristopherDavenport/pdfun)
 [![CI](https://github.com/ChristopherDavenport/pdfun/actions/workflows/ci.yml/badge.svg)](https://github.com/ChristopherDavenport/pdfun/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -26,7 +26,7 @@ they are, so earlier signatures keep covering what they covered.
 ## Install
 
 ```sh
-go get github.com/christopherdavenport/pdfun
+go get github.com/ChristopherDavenport/pdfun
 ```
 
 Requires Go 1.27. The library is pre-1.0: the API may still change.

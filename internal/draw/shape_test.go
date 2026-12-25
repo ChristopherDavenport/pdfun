@@ -14,8 +14,8 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/internal/testfonts"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/internal/testfonts"
 	"github.com/go-text/typesetting/language"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/text/unicode/norm"

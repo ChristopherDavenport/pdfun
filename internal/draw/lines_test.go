@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/internal/testfonts"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/internal/testfonts"
 )
 
 // lineFonts are the test fonts by the file names testdata/lines-golden.txt

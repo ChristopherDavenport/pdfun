@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
 )
 
 // TestSelfReference checks that a reference in an object to the object

@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/internal/csctest"
+	"github.com/ChristopherDavenport/pdfun/internal/csctest"
 )
 
 // The requests here are written out by hand, from the specification's

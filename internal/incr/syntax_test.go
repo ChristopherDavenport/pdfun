@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
 	"github.com/digitorus/pdf"
 )
 

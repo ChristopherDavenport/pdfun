@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/internal/testfonts"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/internal/testfonts"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

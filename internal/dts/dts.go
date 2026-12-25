@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/christopherdavenport/pdfun/internal/sigfield"
+	"github.com/ChristopherDavenport/pdfun/internal/sigfield"
 )
 
 // Stamper returns an RFC 3161 timestamp token over a SHA-256 digest.

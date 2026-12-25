@@ -18,8 +18,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
 	"github.com/digitorus/pdf"
 	"golang.org/x/crypto/ocsp"
 )

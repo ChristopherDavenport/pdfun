@@ -29,9 +29,9 @@ import (
 	"math/big"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/internal/sigfield"
-	"github.com/christopherdavenport/pdfun/tsa"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/internal/sigfield"
+	"github.com/ChristopherDavenport/pdfun/tsa"
 	"github.com/digitorus/pdf"
 	"golang.org/x/crypto/cryptobyte"
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"

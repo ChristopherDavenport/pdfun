@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/christopherdavenport/pdfun/internal/geom"
-	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/internal/sigfield"
+	"github.com/ChristopherDavenport/pdfun/internal/geom"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/internal/sigfield"
 	"github.com/digitorus/pdf"
 )
 

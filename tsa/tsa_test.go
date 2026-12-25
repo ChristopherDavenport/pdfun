@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/internal/pdfsig"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/tsa"
+	"github.com/ChristopherDavenport/pdfun/internal/pdfsig"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/tsa"
 	"github.com/digitorus/timestamp"
 )
 

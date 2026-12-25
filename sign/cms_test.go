@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
 	"golang.org/x/crypto/cryptobyte"
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
 )

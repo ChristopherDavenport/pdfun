@@ -20,7 +20,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/christopherdavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
 	"github.com/digitorus/pdf"
 )
 

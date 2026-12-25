@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/inspect"
-	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/signtest"
-	"github.com/christopherdavenport/pdfun/sign"
-	"github.com/christopherdavenport/pdfun/stamp"
+	"github.com/ChristopherDavenport/pdfun/inspect"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/signtest"
+	"github.com/ChristopherDavenport/pdfun/sign"
+	"github.com/ChristopherDavenport/pdfun/stamp"
 	"github.com/digitorus/pdf"
 )
 

@@ -22,9 +22,9 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/jpg"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/jpg"
 	"github.com/digitorus/pdf"
 	"github.com/go-text/typesetting/bidi"
 	"github.com/go-text/typesetting/segmenter"

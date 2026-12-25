@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
 	"golang.org/x/crypto/ocsp"
 )
 

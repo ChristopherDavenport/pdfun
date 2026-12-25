@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/testfonts"
-	"github.com/christopherdavenport/pdfun/internal/xref"
-	"github.com/christopherdavenport/pdfun/sign"
-	"github.com/christopherdavenport/pdfun/verify"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/testfonts"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/sign"
+	"github.com/ChristopherDavenport/pdfun/verify"
 	"github.com/digitorus/pdf"
 	"golang.org/x/image/font/gofont/goregular"
 )

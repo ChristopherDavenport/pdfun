@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/inspect"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/signtest"
-	"github.com/christopherdavenport/pdfun/sign"
+	"github.com/ChristopherDavenport/pdfun/inspect"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/signtest"
+	"github.com/ChristopherDavenport/pdfun/sign"
 )
 
 // readOK reads b and fails the test on an error.

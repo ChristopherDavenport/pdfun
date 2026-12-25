@@ -28,8 +28,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/csc"
-	"github.com/christopherdavenport/pdfun/internal/csctest"
+	"github.com/ChristopherDavenport/pdfun/csc"
+	"github.com/ChristopherDavenport/pdfun/internal/csctest"
 )
 
 // --- keys and certificates --------------------------------------------------

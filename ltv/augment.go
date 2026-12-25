@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/dss"
-	"github.com/christopherdavenport/pdfun/internal/dts"
-	"github.com/christopherdavenport/pdfun/tsa"
+	"github.com/ChristopherDavenport/pdfun/dss"
+	"github.com/ChristopherDavenport/pdfun/internal/dts"
+	"github.com/ChristopherDavenport/pdfun/tsa"
 )
 
 var (

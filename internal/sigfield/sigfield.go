@@ -25,8 +25,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/christopherdavenport/pdfun/internal/geom"
-	"github.com/christopherdavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/internal/geom"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
 	"github.com/digitorus/pdf"
 )
 

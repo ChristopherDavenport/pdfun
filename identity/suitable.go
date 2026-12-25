@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/suite"
+	"github.com/ChristopherDavenport/pdfun/suite"
 )
 
 // ErrUnsuitable is returned by Suitable, wrapped with the reason.

@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/internal/pdfsig"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/sigfield"
-	"github.com/christopherdavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/internal/pdfsig"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/sigfield"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
 	"github.com/digitorus/pdf"
 )
 

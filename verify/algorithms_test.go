@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/ltv"
-	"github.com/christopherdavenport/pdfun/suite"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/ltv"
+	"github.com/ChristopherDavenport/pdfun/suite"
 )
 
 func acceptAll(suite.Algorithm, time.Time) error { return nil }

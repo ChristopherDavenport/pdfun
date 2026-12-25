@@ -19,12 +19,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/internal/pdfsig"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/xref"
-	"github.com/christopherdavenport/pdfun/sign"
-	"github.com/christopherdavenport/pdfun/tsa"
-	"github.com/christopherdavenport/pdfun/verify"
+	"github.com/ChristopherDavenport/pdfun/internal/pdfsig"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/sign"
+	"github.com/ChristopherDavenport/pdfun/tsa"
+	"github.com/ChristopherDavenport/pdfun/verify"
 )
 
 // signatures returns the signatures of the file b.

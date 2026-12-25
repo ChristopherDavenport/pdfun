@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/draw"
+	"github.com/ChristopherDavenport/pdfun/internal/draw"
 )
 
 // TestJoinerAfterVirama: a joiner after a virama stays, whatever follows: the

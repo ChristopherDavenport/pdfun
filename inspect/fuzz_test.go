@@ -5,8 +5,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/inspect"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/inspect"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
 )
 
 // FuzzRead checks that Read never panics, and that what it accepts has pages

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"unicode"
 
-	"github.com/christopherdavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/font"
 	gtbidi "github.com/go-text/typesetting/bidi"
 	"github.com/go-text/typesetting/language"
 	"golang.org/x/text/unicode/bidi"

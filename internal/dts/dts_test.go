@@ -5,11 +5,11 @@ import (
 	"context"
 	"testing"
 
-	"github.com/christopherdavenport/pdfun/internal/dts"
-	"github.com/christopherdavenport/pdfun/internal/incr"
-	"github.com/christopherdavenport/pdfun/internal/pdftest"
-	"github.com/christopherdavenport/pdfun/internal/xref"
-	"github.com/christopherdavenport/pdfun/tsa"
+	"github.com/ChristopherDavenport/pdfun/internal/dts"
+	"github.com/ChristopherDavenport/pdfun/internal/incr"
+	"github.com/ChristopherDavenport/pdfun/internal/pdftest"
+	"github.com/ChristopherDavenport/pdfun/internal/xref"
+	"github.com/ChristopherDavenport/pdfun/tsa"
 	"github.com/digitorus/pdf"
 	psverify "github.com/digitorus/pdfsign/verify"
 )

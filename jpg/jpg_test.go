@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/jpg"
+	"github.com/ChristopherDavenport/pdfun/jpg"
 )
 
 func file(t testing.TB, name string) []byte {

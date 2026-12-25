@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/font"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

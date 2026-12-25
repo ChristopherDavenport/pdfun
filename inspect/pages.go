@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/christopherdavenport/pdfun/internal/geom"
+	"github.com/ChristopherDavenport/pdfun/internal/geom"
 	"github.com/digitorus/pdf"
 )
 

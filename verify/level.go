@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/christopherdavenport/pdfun/internal/evidence"
-	"github.com/christopherdavenport/pdfun/internal/pdfsig"
+	"github.com/ChristopherDavenport/pdfun/internal/evidence"
+	"github.com/ChristopherDavenport/pdfun/internal/pdfsig"
 )
 
 // level returns the PAdES baseline level of signature o from the structure

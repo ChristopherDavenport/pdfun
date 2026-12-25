@@ -11,9 +11,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/christopherdavenport/pdfun/font"
-	"github.com/christopherdavenport/pdfun/internal/draw"
-	"github.com/christopherdavenport/pdfun/stamp"
+	"github.com/ChristopherDavenport/pdfun/font"
+	"github.com/ChristopherDavenport/pdfun/internal/draw"
+	"github.com/ChristopherDavenport/pdfun/stamp"
 	"golang.org/x/text/unicode/norm"
 )
 
