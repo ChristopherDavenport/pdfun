@@ -13,7 +13,7 @@ require (
 	// (harfbuzz's setDigest) misses some, so that Arabic lookups are not
 	// applied. Go back to a tagged release with the next one.
 	github.com/go-text/typesetting v0.3.6-0.20261216161946-8e486eb17925
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
 	golang.org/x/text v0.45.0
 	software.sslmate.com/src/go-pkcs12 v0.8.0
