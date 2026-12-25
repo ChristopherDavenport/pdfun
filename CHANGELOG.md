@@ -5,7 +5,7 @@ All user-visible changes to this library. The format follows
 uses [Semantic Versioning](https://semver.org/); before v1.0.0 any version
 may break the API.
 
-## Unreleased
+## v0.0.1 - 2026-12-24
 
 The first release, an early one: the API is not settled.
 
