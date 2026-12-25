@@ -29,7 +29,8 @@ they are, so earlier signatures keep covering what they covered.
 go get github.com/ChristopherDavenport/pdfun
 ```
 
-Requires Go 1.27. The library is pre-1.0: the API may still change.
+Requires Go 1.27. The library is pre-1.0: minor versions may change the
+API, and [CHANGELOG.md](CHANGELOG.md) records every break.
 
 ## Packages
 
@@ -150,7 +151,9 @@ scripts/eu-dss.sh test
 scripts/eu-dss.sh down
 ```
 
-The code has had no independent security audit.
+The code has had no independent security audit. To report a problem
+privately, see [SECURITY.md](SECURITY.md); to change something,
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

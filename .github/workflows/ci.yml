@@ -29,6 +29,8 @@ jobs:
         run: make build
       - name: Vet
         run: make vet
+      - name: No dependency that is not on the list
+        run: make deps
       - name: Test
         run: make test
 
@@ -52,6 +54,8 @@ jobs:
         run: make lint
       - name: govulncheck
         run: make vuln
+      - name: The release guard's own tests
+        run: make guard-test
 
   # Single required status check for branch protection; it fails if any job
   # above failed, was cancelled or was skipped.
