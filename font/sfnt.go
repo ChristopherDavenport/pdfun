@@ -76,40 +76,43 @@ const (
 	sfntRecordLen = 16
 )
 
-// readDirectory reads the table directory of a TrueType or OpenType file. It
-// refuses a table that reaches beyond the file, a tag that comes twice, and
-// tables that share bytes with each other or with the directory.
-func readDirectory(data []byte) (directory, error) {
-	if len(data) < sfntHeaderLen {
+// readDirectory reads the table directory of a TrueType or OpenType font, which
+// starts at start in the file: 0 but for a font in a collection. It refuses a
+// table that reaches beyond the file, a tag that comes twice, and tables that
+// share bytes with each other or with the directory. Fonts of a collection may
+// share tables, so what the others have is not looked at.
+func readDirectory(data []byte, start int) (directory, error) {
+	if len(data)-start < sfntHeaderLen {
 		return nil, errors.New("font: file too short")
 	}
-	if err := checkVersion(be32(data, 0)); err != nil {
+	if err := checkVersion(be32(data, start)); err != nil {
 		return nil, err
 	}
-	n := int(be16(data, 4))
-	end := sfntHeaderLen + sfntRecordLen*n
+	n := int(be16(data, start+4))
+	records := start + sfntHeaderLen
+	end := records + sfntRecordLen*n
 	if len(data) < end {
 		return nil, errors.New("font: table directory too short")
 	}
 	d := make(directory, n)
-	spans := make([][2]uint64, 0, n)
+	spans := append(make([][2]uint64, 0, n+1), [2]uint64{uint64(start), uint64(end)})
 	for i := range n {
-		rec := sfntHeaderLen + sfntRecordLen*i
+		rec := records + sfntRecordLen*i
 		tag := string(data[rec : rec+4])
-		start := uint64(be32(data, rec+8))
-		stop := start + uint64(be32(data, rec+12))
-		if stop > uint64(len(data)) {
+		from := uint64(be32(data, rec+8))
+		to := from + uint64(be32(data, rec+12))
+		if to > uint64(len(data)) {
 			return nil, fmt.Errorf("font: %q: table reaches beyond the file", tag)
 		}
 		if d.has(tag) {
 			return nil, fmt.Errorf("font: %q: table listed twice", tag)
 		}
-		d[tag] = data[start:stop]
-		if stop > start {
-			spans = append(spans, [2]uint64{start, stop})
+		d[tag] = data[from:to]
+		if to > from {
+			spans = append(spans, [2]uint64{from, to})
 		}
 	}
-	if err := checkApart(spans, uint64(end)); err != nil {
+	if err := checkApart(spans); err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -124,8 +127,8 @@ func checkVersion(version uint32) error {
 	switch version {
 	case 0x00010000, 0x74727565, otto: // 1.0, 'true'
 		return nil
-	case 0x74746366: // 'ttcf'
-		return fmt.Errorf("font: font collection: %w", ErrUnsupported)
+	case ttcf:
+		return fmt.Errorf("font: a font collection, whose fonts ParseIndex reads: %w", ErrUnsupported)
 	case 0x774F4646: // 'wOFF'
 		return fmt.Errorf("font: WOFF: %w", ErrUnsupported)
 	case 0x774F4632: // 'wOF2'
@@ -135,8 +138,9 @@ func checkVersion(version uint32) error {
 }
 
 // checkApart checks that the spans, each a start and an end offset, share no
-// byte with each other and start at or after floor.
-func checkApart(spans [][2]uint64, floor uint64) error {
+// byte with each other.
+func checkApart(spans [][2]uint64) error {
+	floor := uint64(0)
 	sort.Slice(spans, func(i, j int) bool { return spans[i][0] < spans[j][0] })
 	for _, s := range spans {
 		if s[0] < floor {

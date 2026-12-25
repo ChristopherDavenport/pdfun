@@ -14,7 +14,8 @@
 // application supplies a font for each script its signers, documents and
 // labels use: fonts with TrueType or CFF outlines, .ttf or .otf, such as the
 // Noto families (Noto Naskh Arabic, Noto Sans Hebrew, Noto Sans CJK and so
-// on), not collections (.ttc) nor variable fonts with CFF2 outlines. Without
+// on), or one font of a collection (.ttc), which font.ParseIndex reads, but not
+// variable fonts with CFF2 outlines. Without
 // Options.Font the text is in Helvetica, which has the characters of
 // Windows-1252 only and, not being embedded, no bold: give Bold, or Font and
 // Bold, for one.

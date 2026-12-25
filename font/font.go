@@ -5,11 +5,11 @@
 //
 // Fonts with TrueType outlines (a glyf table) and with CFF outlines (a "CFF "
 // table, as in most .otf files) are read, not variable fonts whose outlines
-// are CFF2, font collections (.ttc), WOFF or WOFF2. Lengths are in
-// font units, of which [Font.UnitsPerEm] make one em. Font files are taken to
-// be untrusted: every offset and length in a file is checked before this
-// package uses it, and a file that is cut short or contradicts itself is
-// refused.
+// are CFF2, WOFF or WOFF2. [Parse] reads a file of one font, and [ParseIndex]
+// one font of a collection (.ttc or .otc). Lengths are in font units, of which
+// [Font.UnitsPerEm] make one em. Font files are taken to be untrusted: every
+// offset and length in a file is checked before this package uses it, and a
+// file that is cut short or contradicts itself is refused.
 //
 // Scripts such as Arabic and Devanagari take more than one glyph a character:
 // letters change with their neighbours and move around them, as the font's
@@ -29,7 +29,8 @@ import (
 )
 
 // ErrUnsupported is returned, wrapped, for a font this package does not
-// read. Parse returns it for font collections (.ttc), WOFF and WOFF2; for
+// read. Parse returns it for font collections, which [ParseIndex] reads, and
+// both return it for WOFF and WOFF2; for
 // CFF2 outlines (variable OpenType fonts) and an OpenType file without a CFF
 // table; and for a CFF table with charstrings of another type than 2, with
 // stroked glyphs (a PaintType other than 0), or with a FontMatrix that does
@@ -48,7 +49,8 @@ var ErrNotEmbeddable = errors.New("the font's licence does not permit embedding"
 // Font is a parsed font with glyf or CFF outlines. It is safe for concurrent
 // use, and nothing it says changes after Parse.
 type Font struct {
-	data []byte // the whole file
+	data  []byte // the whole file
+	start int    // where in it the font's table directory is
 
 	layout func() (*layout, error) // reads the file for shaping, once
 
@@ -78,16 +80,22 @@ type Font struct {
 // version number and a glyf table is read by that table, whatever else it
 // has; any other by its "CFF " table. It keeps a reference to data, which must
 // not be changed afterwards.
-func Parse(data []byte) (*Font, error) {
-	d, err := readDirectory(data)
+//
+// A font collection (.ttc) is refused, with [ErrUnsupported]: which of its
+// fonts to read is for the caller to say, with [ParseIndex].
+func Parse(data []byte) (*Font, error) { return parse(data, 0) }
+
+// parse reads the font whose table directory is at start in the file.
+func parse(data []byte, start int) (*Font, error) {
+	d, err := readDirectory(data, start)
 	if err != nil {
 		return nil, err
 	}
-	cff, err := chooseCFF(be32(data, 0), d)
+	cff, err := chooseCFF(be32(data, start), d)
 	if err != nil {
 		return nil, err
 	}
-	f := &Font{data: data}
+	f := &Font{data: data, start: start}
 	f.layout = sync.OnceValues(f.readLayout)
 	outlines := f.readGlyf
 	if cff {

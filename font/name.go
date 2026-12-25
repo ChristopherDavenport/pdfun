@@ -10,12 +10,17 @@ const (
 	postScriptNameID = 6
 	maxNameLen       = 63 // OpenType's limit for a PostScript name
 	fallbackName     = "Font"
+	// A font names itself in a few records, once for a platform and language.
+	// What a damaged one can have this package decode is bounded: so many
+	// records, and so many bytes of each.
+	maxNameRecords = 100
+	maxNameBytes   = 1024
 )
 
 // readName finds the PostScript name in the name table: the first Windows or
 // Unicode record that leaves a name, else the first Macintosh Roman one. A
 // font need not have the table, and a record whose string lies outside it is
-// passed over.
+// passed over, as are those after maxNameRecords.
 func (f *Font) readName(d directory) error {
 	f.name = fallbackName
 	if !d.has("name") {
@@ -29,7 +34,7 @@ func (f *Font) readName(d directory) error {
 	if len(b) < 6+12*count {
 		return errors.New("font: name: table too short")
 	}
-	mac := ""
+	mac, tried := "", 0
 	for i := range count {
 		rec := 6 + 12*i
 		if be16(b, rec+6) != postScriptNameID {
@@ -40,6 +45,10 @@ func (f *Font) readName(d directory) error {
 		if stop > len(b) {
 			continue
 		}
+		if tried++; tried > maxNameRecords {
+			break
+		}
+		stop = min(stop, start+maxNameBytes)
 		name, isMac := decodeName(be16(b, rec), be16(b, rec+2), b[start:stop])
 		switch {
 		case name == "":

@@ -121,6 +121,8 @@ func FuzzParse(f *testing.F) {
 	for _, seed := range append(fuzzSeeds(f), cffSeeds()[:3]...) {
 		f.Add(seed)
 	}
+	small := smallFont(f, cmapTable(cmapSub{3, 1, cmap4(seg4{start: 'A', end: 'Z', delta: 1})}))
+	f.Add(buildTTC(small, renamed(small, "Second"), cffSeeds()[0]))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		parsed, err := font.Parse(data)
 		if (parsed == nil) == (err == nil) {
@@ -128,6 +130,24 @@ func FuzzParse(f *testing.F) {
 		}
 		if err == nil {
 			exercise(t, parsed, data)
+		}
+		names, err := font.Names(data)
+		if (names == nil) == (err == nil) {
+			t.Fatalf("Names: %d, error %v", len(names), err)
+		}
+		if parsed != nil && (len(names) != 1 || names[0] != parsed.Name()) {
+			t.Fatalf("Names = %q of a font named %q", names, parsed.Name())
+		}
+		if !bytes.HasPrefix(data, []byte("ttcf")) {
+			return
+		}
+		for i := range min(len(names), 3) {
+			if parsed, err := font.ParseIndex(data, i); err == nil {
+				if parsed.Name() != names[i] {
+					t.Fatalf("font %d is %q, and Names has %q", i, parsed.Name(), names[i])
+				}
+				exercise(t, parsed, nil)
+			}
 		}
 	})
 }

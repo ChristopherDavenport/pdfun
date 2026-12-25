@@ -18,7 +18,8 @@ import (
 // font needs: head, hhea, maxp, hmtx, loca, glyf and the font's hinting
 // tables. It ends after the highest glyph it holds. A font whose licence
 // forbids subsetting (OS/2 fsType bit 8) is returned whole: the result is a
-// copy of the file Parse read.
+// copy of the file Parse read or, of a font in a collection, a file of all its
+// tables.
 //
 // For a font with CFF outlines (see [Font.CFF]) it is not an OpenType file but
 // a bare CFF font, to embed as /FontFile3 of /Subtype /CIDFontType0C in a
@@ -33,7 +34,7 @@ func (f *Font) Subset(glyphs []uint16) ([]byte, error) {
 		return f.subsetCFF(glyphs)
 	}
 	if f.noSubset {
-		return bytes.Clone(f.data), nil
+		return f.alone()
 	}
 	keep, err := f.closure(glyphs)
 	if err != nil {

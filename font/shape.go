@@ -1,7 +1,6 @@
 package font
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"slices"
@@ -130,7 +129,11 @@ func (f *Font) readLayout() (l *layout, err error) {
 			l, err = nil, fmt.Errorf("reading the layout tables: %v", p)
 		}
 	}()
-	loader, err := ot.NewLoader(bytes.NewReader(f.data))
+	file, err := f.resource()
+	if err != nil {
+		return nil, fmt.Errorf("reading the layout tables: %w", err)
+	}
+	loader, err := ot.NewLoader(file)
 	if err != nil {
 		return nil, fmt.Errorf("reading the layout tables: %w", err)
 	}
