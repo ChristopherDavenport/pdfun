@@ -51,7 +51,7 @@ To look at what is drawn, have the tests keep their files:
 With the changelog's *Unreleased* section written:
 
 ```sh
-make release VERSION=v0.1.0
+make release VERSION=v0.0.1
 ```
 
 That dates the changelog, runs `make check`, commits, checks the tag with

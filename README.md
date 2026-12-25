@@ -29,8 +29,8 @@ they are, so earlier signatures keep covering what they covered.
 go get github.com/ChristopherDavenport/pdfun
 ```
 
-Requires Go 1.27. The library is pre-1.0: minor versions may change the
-API, and [CHANGELOG.md](CHANGELOG.md) records every break.
+Requires Go 1.27. The library is early: before v1.0.0 any version may change
+the API, and [CHANGELOG.md](CHANGELOG.md) records every break.
 
 ## Packages
 
