@@ -180,7 +180,10 @@ func newPKIOrg(t testing.TB, key func(testing.TB, string) crypto.Signer, fixed b
 	}{{"pdfun test TSA", TSALife, p.TSAKey, &p.TSA}, {"pdfun test archive TSA", TSA2Life, p.TSA2Key, &p.TSA2}} {
 		tmpl := p.template(tsa.name, now, tsa.life)
 		tmpl.KeyUsage = x509.KeyUsageDigitalSignature
-		tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageTimeStamping}
+		// id-kp-timeStamping alone, and critical (RFC 3161, 2.3), which
+		// ExtKeyUsage would not be.
+		tmpl.ExtraExtensions = []pkix.Extension{{Id: asn1.ObjectIdentifier{2, 5, 29, 37}, Critical: true,
+			Value: []byte{0x30, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x08}}}
 		p.services(tmpl, "int")
 		*tsa.out = issue(t, tmpl, p.Int, tsa.key.Public(), p.IntKey)
 	}

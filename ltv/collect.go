@@ -108,7 +108,9 @@ type Report struct {
 
 // Complete reports whether every certificate's chain and status were
 // found, and none was revoked.
-func (r *Report) Complete() bool { return len(r.Problems) == 0 && len(r.Revoked) == 0 }
+func (r *Report) Complete() bool { return r.missing() == 0 }
+
+func (r *Report) missing() int { return len(r.Problems) + len(r.Revoked) }
 
 func (r *Report) merge(o *Report) {
 	r.Problems = append(r.Problems, o.Problems...)

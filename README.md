@@ -107,6 +107,19 @@ certificates, and refuses to connect to addresses that are not public. A
 file never claims a level that its material does not support: what could
 not be found is an error, and `report` says what it was.
 
+PDF viewers judge changes after a signature by rules of their own. This is
+what Microsoft Edge 159 says of files that `verify` and the EU's DSS find
+valid; Acrobat has not been tried:
+
+- **B-LTA** signatures and their timestamps are unmodified.
+- **B-LT** signatures are invalid, because validation material comes last in
+  the file. Go on to B-LTA where people will open the file in Edge.
+- **Certified** documents (`sign.Options.Certify`) are changed, or invalid,
+  once validation material or a timestamp is added. Use an approval signature
+  if that matters.
+
+It says the same of files made with pyHanko.
+
 ## Validate
 
 ```go

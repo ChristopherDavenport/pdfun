@@ -32,8 +32,9 @@ type Level int
 const (
 	// LT adds a DSS with the material for every signature (PAdES B-LT).
 	LT Level = iota + 1
-	// LTA adds a DSS, then a document timestamp over it, then a DSS with the
-	// timestamp's own material (PAdES B-LTA). Run it again before the
+	// LTA adds a DSS, then a document timestamp over it (PAdES B-LTA). The
+	// DSS holds the timestamp's own material as well where it can, so that
+	// nothing follows the timestamp; see Augment. Run it again before the
 	// latest timestamp's TSA certificate expires to renew it.
 	LTA
 )
@@ -54,7 +55,8 @@ type AugmentOptions struct {
 	Level Level
 	// TSAURL is the RFC 3161 service for the document timestamp (LTA),
 	// asked with Options.Client if set, else a plain client: unlike the
-	// addresses in certificates, it is the caller's choice.
+	// addresses in certificates, it is the caller's choice. It may be asked
+	// for two tokens; see Augment.
 	TSAURL string
 	// Timestamp, if set, is used instead of TSAURL.
 	Timestamp tsa.Func
@@ -72,6 +74,14 @@ type AugmentOptions struct {
 // All its lookups and the document timestamp share one budget
 // (Options.Budget, Options.MaxFetches).
 //
+// For LTA, the document timestamp comes last: Microsoft Edge, for one, calls
+// a document timestamp invalid when a DSS follows it. What the timestamp
+// needs is known only from its token, so when the file lacks some of it, as
+// it does when another service made the signature timestamps, Augment adds it
+// to the DSS and asks for a second token, and leaves the first out. Only when
+// the second cannot be had, or needs other material again, is there a DSS
+// after the timestamp; the file is as valid.
+//
 // For LTA, when the B-LT step succeeds and the archive step fails, Augment
 // returns the B-LT file, a report whose Level is LT, and an error wrapping
 // ErrArchive and the cause; the caller may keep the file. On any other
@@ -88,7 +98,11 @@ func Augment(ctx context.Context, in []byte, opts AugmentOptions) ([]byte, *Repo
 	defer cancel()
 
 	report := &Report{}
-	lt, err := s.addDSS(ctx, in, &opts, report)
+	m, err := s.material(ctx, in, &opts, report)
+	if err != nil {
+		return nil, report, err
+	}
+	lt, _, err := addDSS(in, m)
 	if err != nil {
 		return nil, report, err
 	}
@@ -97,7 +111,7 @@ func Augment(ctx context.Context, in []byte, opts AugmentOptions) ([]byte, *Repo
 		return lt, report, nil
 	}
 
-	lta, err := s.archive(ctx, lt, &opts, report)
+	lta, err := s.archive(ctx, in, lt, m, &opts, report)
 	if err != nil {
 		report.Problems = append(report.Problems, fmt.Sprintf("%v: %v", ErrArchive, err))
 		return lt, report, fmt.Errorf("%w: %w", ErrArchive, err)
@@ -106,39 +120,91 @@ func Augment(ctx context.Context, in []byte, opts AugmentOptions) ([]byte, *Repo
 	return lta, report, nil
 }
 
-// archive adds a document timestamp over in, then the DSS for it.
-func (s *session) archive(ctx context.Context, in []byte, opts *AugmentOptions, report *Report) ([]byte, error) {
-	stamp := opts.Timestamp
-	if stamp == nil {
+// archive returns in with a DSS and a document timestamp over it. lt is in
+// with the material m, which its signatures need. What the timestamp itself
+// needs is known only from its token, so when lt lacks some of it, it is
+// added to the DSS and the timestamp is made anew.
+func (s *session) archive(ctx context.Context, in, lt []byte, m dss.Material, opts *AugmentOptions, report *Report) ([]byte, error) {
+	first, own, r, err := s.stamp(ctx, lt, opts)
+	if err != nil {
+		report.merge(r)
+		return nil, err
+	}
+	out, added, err := addDSS(first, own)
+	if err != nil {
+		report.merge(r)
+		return nil, err
+	}
+	if added > 0 {
+		// Without a second token, or with one that less was found for, the
+		// first stays, its material after it. One that needs yet other
+		// material, as the service signs with several certificates, has that
+		// after it.
+		m.Certs = append(m.Certs, own.Certs...)
+		m.OCSPs = append(m.OCSPs, own.OCSPs...)
+		m.CRLs = append(m.CRLs, own.CRLs...)
+		base, _, err := addDSS(in, m)
+		if err != nil {
+			return nil, err
+		}
+		if second, rest, r2, err := s.stamp(ctx, base, opts); err == nil && r2.missing() <= r.missing() {
+			if out, _, err = addDSS(second, rest); err != nil {
+				return nil, err
+			}
+			r = r2
+		}
+	}
+	report.merge(r)
+	return out, nil
+}
+
+// stamp adds a document timestamp over in, and returns the material that
+// the result needs beyond what its DSS holds. There is a report, if an empty
+// one, with an error as well.
+func (s *session) stamp(ctx context.Context, in []byte, opts *AugmentOptions) ([]byte, dss.Material, *Report, error) {
+	ask := opts.Timestamp
+	if ask == nil {
 		client := opts.Client
 		if client == nil {
 			client = &http.Client{Timeout: 30 * time.Second}
 		}
-		stamp = tsa.New(client, opts.TSAURL)
+		ask = tsa.New(client, opts.TSAURL)
 	}
+	report := &Report{}
 	var upd bytes.Buffer
 	err := dts.Append(&upd, bytes.NewReader(in), int64(len(in)), func(digest []byte) ([]byte, error) {
-		return stamp(ctx, digest)
+		return ask(ctx, digest)
 	}, opts.TokenReserve)
 	if err != nil {
-		return nil, fmt.Errorf("document timestamp: %w", err)
+		return nil, dss.Material{}, report, fmt.Errorf("document timestamp: %w", err)
 	}
-	return s.addDSS(ctx, append(bytes.Clone(in), upd.Bytes()...), opts, report)
+	out := append(bytes.Clone(in), upd.Bytes()...)
+	m, err := s.material(ctx, out, opts, report)
+	if err != nil {
+		return nil, dss.Material{}, report, err
+	}
+	return out, m, report, nil
 }
 
-// addDSS collects for every signature in in and adds what is new.
-func (s *session) addDSS(ctx context.Context, in []byte, opts *AugmentOptions, report *Report) ([]byte, error) {
+// material collects what every signature in in needs and its DSS lacks.
+func (s *session) material(ctx context.Context, in []byte, opts *AugmentOptions, report *Report) (dss.Material, error) {
 	m, r, err := s.collect(ctx, bytes.NewReader(in), int64(len(in)))
 	if err != nil {
-		return nil, err
+		return dss.Material{}, err
 	}
 	report.merge(r)
 	if !r.Complete() && !opts.AllowIncomplete {
-		return nil, fmt.Errorf("%w: %s", ErrIncomplete, strings.Join(append(r.Revoked, r.Problems...), "; "))
+		return dss.Material{}, fmt.Errorf("%w: %s", ErrIncomplete, strings.Join(append(r.Revoked, r.Problems...), "; "))
 	}
+	return m, nil
+}
+
+// addDSS returns in with m added to its DSS, and how many items were new.
+func addDSS(in []byte, m dss.Material) ([]byte, int, error) {
 	var upd bytes.Buffer
-	if _, err := dss.Update(&upd, bytes.NewReader(in), int64(len(in)), m); err != nil {
-		return nil, err
+	n, err := dss.Update(&upd, bytes.NewReader(in), int64(len(in)), m)
+	if err != nil {
+		return nil, 0, err
 	}
-	return append(bytes.Clone(in), upd.Bytes()...), nil
+	return append(bytes.Clone(in), upd.Bytes()...), n, nil
 }
