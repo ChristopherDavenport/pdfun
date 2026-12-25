@@ -42,7 +42,7 @@ API, and [CHANGELOG.md](CHANGELOG.md) records every break.
 | [`tsa`](tsa) | RFC 3161 timestamp client |
 | [`p12`](p12) | loads a key and its certificates from a PKCS #12 file |
 | [`csc`](csc) | client for remote signing services (Cloud Signature Consortium API v2) |
-| [`identity`](identity) | reads who a certificate names, and whether it is fit to sign documents |
+| [`identity`](identity) | reads who a certificate names, and whether its key usage, dates and algorithm allow signing documents |
 | [`inspect`](inspect) | reports an upload's pages, form fields and signatures |
 | [`stamp`](stamp) | draws text, images and marks on pages, adds pages, flattens forms |
 | [`audit`](audit) | lays out a record of the signing, a certificate of completion |
@@ -131,10 +131,25 @@ trusted lists are not read.
   that already have an appearance.
 - `verify` makes no online lookups; `ltv` puts the material in the file.
 - Fonts in WOFF, and variable fonts with CFF2 outlines, are refused.
-- Whether a signature has the legal effect you need depends on the
-  certificate, the service that issued it and the law that applies.
 
 Each package's documentation has its own limits in more detail.
+
+## No legal claims
+
+This project makes no claim about the legal status or effect of its code, or
+of anything made with it: signatures, timestamps, validation results,
+certificates of completion or documents. In particular, it does not claim
+that they are legally binding, that they are admissible as evidence, or that
+they meet the requirements of any law or regulation, such as eIDAS, ESIGN or
+UETA.
+
+The standards named here say what the code is written to follow. No body has
+certified or approved it, and agreement with other software in tests is not
+such an approval. `TOTAL-PASSED` is a technical result, not a legal one.
+
+Nothing here is legal advice. Whether a signature does what you need is a
+question for a lawyer who knows your case. The software comes without
+warranty, as the [license](LICENSE) says.
 
 ## How it is tested
 
